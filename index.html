@@ -11,45 +11,56 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
         // Thin Leaflet bridge called from Rust via wasm-bindgen
+        // Uses Canvas renderer (L.circleMarker) for all pins so 1,000+ points never crash mobile WebView,
+        // and places ONE blinking red L.marker only for the currently selected card.
         window.LeafletBridge = (function () {
             let map = null;
+            let canvasRenderer = null;
             let markerGroup = null;
             let markersById = new Map();
+            let activeHighlight = null;
             let activeMarkerId = null;
 
             function initMap(containerId) {
                 const el = document.getElementById(containerId);
                 if (!el) return;
-                if (map) {
-                    map.remove();
-                    map = null;
-                    markerGroup = null;
-                    markersById.clear();
-                    activeMarkerId = null;
-                }
-                map = L.map(containerId).setView([26.45, 91.25], 8);
+                destroyMap();
+                canvasRenderer = L.canvas({ padding: 0.5 });
+                map = L.map(containerId, {
+                    preferCanvas: true,
+                    fadeAnimation: false,
+                    zoomAnimation: false,
+                    markerZoomAnimation: false
+                }).setView([26.45, 91.25], 8);
                 L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=en', {
-                    attribution: '© Google Maps'
+                    attribution: '© Google Maps',
+                    updateWhenIdle: true,
+                    keepBuffer: 1
                 }).addTo(map);
                 markerGroup = L.featureGroup().addTo(map);
             }
 
             function destroyMap() {
+                if (activeHighlight && map) {
+                    map.removeLayer(activeHighlight);
+                    activeHighlight = null;
+                }
                 if (map) {
                     map.remove();
                     map = null;
-                    markerGroup = null;
-                    markersById.clear();
-                    activeMarkerId = null;
                 }
+                canvasRenderer = null;
+                markerGroup = null;
+                markersById.clear();
+                activeMarkerId = null;
             }
 
             function clearMarkers() {
+                clearActiveMarker();
                 if (markerGroup) {
                     markerGroup.clearLayers();
                 }
                 markersById.clear();
-                activeMarkerId = null;
             }
 
             function escapeHtml(str) {
@@ -62,29 +73,33 @@
 
             function addMarker(id, lat, lng, meterNo, consumerName) {
                 if (!map || !markerGroup) return;
-                const marker = L.marker([lat, lng]).bindPopup(
-                    '<b>⚡ Meter:</b> ' + escapeHtml(meterNo) + '<br><b>👤 Name:</b> ' + escapeHtml(consumerName)
-                );
-                markerGroup.addLayer(marker);
-                markersById.set(id, marker);
+                const popupHtml = '<b>⚡ Meter:</b> ' + escapeHtml(meterNo) + '<br><b>👤 Name:</b> ' + escapeHtml(consumerName);
+                const circle = L.circleMarker([lat, lng], {
+                    renderer: canvasRenderer,
+                    radius: 6,
+                    color: '#ffffff',
+                    weight: 1.5,
+                    fillColor: '#6366f1',
+                    fillOpacity: 0.88
+                }).bindPopup(popupHtml);
+                markerGroup.addLayer(circle);
+                markersById.set(id, { lat, lng, popupHtml });
             }
 
             function fitBounds() {
                 if (!map || !markerGroup) return;
                 const layers = markerGroup.getLayers();
                 if (layers.length > 0) {
-                    map.fitBounds(markerGroup.getBounds(), { padding: [30, 30], maxZoom: 16 });
+                    map.fitBounds(markerGroup.getBounds(), { padding: [30, 30], maxZoom: 16, animate: false });
                 }
             }
 
             function clearActiveMarker() {
-                if (activeMarkerId !== null) {
-                    const prev = markersById.get(activeMarkerId);
-                    if (prev && prev._icon) {
-                        prev._icon.classList.remove('blinking-red-marker');
-                    }
-                    activeMarkerId = null;
+                if (activeHighlight && map) {
+                    map.removeLayer(activeHighlight);
+                    activeHighlight = null;
                 }
+                activeMarkerId = null;
                 if (map) {
                     map.closePopup();
                 }
@@ -93,14 +108,16 @@
             function focusMarker(id) {
                 clearActiveMarker();
                 if (!map) return;
-                const marker = markersById.get(id);
-                if (!marker) return;
+                const info = markersById.get(id);
+                if (!info) return;
                 activeMarkerId = id;
-                map.panTo(marker.getLatLng());
-                marker.openPopup();
+                const latLng = [info.lat, info.lng];
+                activeHighlight = L.marker(latLng).addTo(map).bindPopup(info.popupHtml);
+                map.setView(latLng, Math.max(map.getZoom(), 14), { animate: false });
+                activeHighlight.openPopup();
                 setTimeout(() => {
-                    if (activeMarkerId === id && marker._icon) {
-                        marker._icon.classList.add('blinking-red-marker');
+                    if (activeMarkerId === id && activeHighlight && activeHighlight._icon) {
+                        activeHighlight._icon.classList.add('blinking-red-marker');
                     }
                 }, 50);
             }
