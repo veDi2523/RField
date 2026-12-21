@@ -232,100 +232,107 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
                                 </div>
                             }
                         } else {
-                            html! {
-                                <div id="cardsGrid" class={grid_class}>
-                                    { for filtered.iter().enumerate().map(|(idx, c)| {
-                                        let card_id = c.id;
-                                        let is_active = *active_card_id == Some(card_id);
-                                        let card_class = if is_active { "card active" } else { "card" };
-                                        let subdiv_label = c.sub_division_normalized();
-                                        let coords = c.coords();
-                                        let phone = c.phone();
+                            let render_card = |idx: usize, c: &Consumer| -> Html {
+                                let card_id = c.id;
+                                let is_active = *active_card_id == Some(card_id);
+                                let card_class = if is_active { "card active" } else { "card" };
+                                let subdiv_label = c.sub_division_normalized();
+                                let coords = c.coords();
+                                let phone = c.phone();
 
-                                        let on_header_click = {
-                                            let active_card_id = active_card_id.clone();
-                                            let has_coords = coords.is_some();
-                                            Callback::from(move |_| {
-                                                if is_active {
-                                                    active_card_id.set(None);
-                                                    map::clear_active_marker();
-                                                } else {
-                                                    active_card_id.set(Some(card_id));
-                                                    if has_coords {
-                                                        map::focus_marker(card_id as f64);
+                                let on_header_click = {
+                                    let active_card_id = active_card_id.clone();
+                                    let has_coords = coords.is_some();
+                                    Callback::from(move |_| {
+                                        if is_active {
+                                            active_card_id.set(None);
+                                            map::clear_active_marker();
+                                        } else {
+                                            active_card_id.set(Some(card_id));
+                                            if has_coords {
+                                                map::focus_marker(card_id as f64);
+                                            } else {
+                                                map::clear_active_marker();
+                                            }
+                                        }
+                                    })
+                                };
+
+                                html! {
+                                    <div key={card_id} class={card_class} style={format!("order: {idx};")}>
+                                        <div class="dynamic-index">{ format!("#{}", idx + 1) }</div>
+
+                                        <div class="card-header" onclick={on_header_click}>
+                                            <div class="header-left">
+                                                <span class="meter-title">
+                                                    { format!("⚡ Meter: {}", c.meter_no_str()) }
+                                                </span>
+                                            </div>
+                                            <div class="header-right">
+                                                <span class="badge">{ subdiv_label.clone() }</span>
+                                                <span class="arrow">{ "▼" }</span>
+                                            </div>
+                                        </div>
+
+                                        <div class="card-body">
+                                            <div class="details-grid">
+                                                <p><strong>{ "Meter No" }</strong><span>{ c.meter_no_str().to_string() }</span></p>
+                                                <p><strong>{ "Consumer No" }</strong><span>{ c.consumer_no_str().to_string() }</span></p>
+                                                <p><strong>{ "Consumer Name" }</strong><span>{ c.consumer_name_str().to_string() }</span></p>
+                                                <p><strong>{ "Sub-Division" }</strong><span>{ subdiv_label }</span></p>
+                                                <p><strong>{ "Mobile No" }</strong><span>{ c.mobile_no_str().to_string() }</span></p>
+                                                <p class="full-width"><strong>{ "Address" }</strong><span>{ c.consumer_address_str().to_string() }</span></p>
+                                            </div>
+
+                                            <div class="action-container">
+                                                {
+                                                    if let Some((lat, lng)) = coords {
+                                                        let dir_url = format!(
+                                                            "https://www.google.com/maps/dir/?api=1&destination={lat},{lng}"
+                                                        );
+                                                        html! {
+                                                            <a href={dir_url} target="_blank" rel="noopener noreferrer" class="map-btn">
+                                                                { "🧭 Directions" }
+                                                            </a>
+                                                        }
                                                     } else {
-                                                        map::clear_active_marker();
+                                                        html! {
+                                                            <button type="button" class="map-btn disabled" disabled=true>
+                                                                { "🧭 No Location" }
+                                                            </button>
+                                                        }
                                                     }
                                                 }
-                                            })
-                                        };
 
-                                        html! {
-                                            <div key={card_id} class={card_class}>
-                                                <div class="dynamic-index">{ format!("#{}", idx + 1) }</div>
-
-                                                <div class="card-header" onclick={on_header_click}>
-                                                    <div class="header-left">
-                                                        <span class="meter-title">
-                                                            { format!("⚡ Meter: {}", c.meter_no_str()) }
-                                                        </span>
-                                                    </div>
-                                                    <div class="header-right">
-                                                        <span class="badge">{ subdiv_label.clone() }</span>
-                                                        <span class="arrow">{ "▼" }</span>
-                                                    </div>
-                                                </div>
-
-                                                <div class="card-body">
-                                                    <div class="details-grid">
-                                                        <p><strong>{ "Meter No" }</strong><span>{ c.meter_no_str().to_string() }</span></p>
-                                                        <p><strong>{ "Consumer No" }</strong><span>{ c.consumer_no_str().to_string() }</span></p>
-                                                        <p><strong>{ "Consumer Name" }</strong><span>{ c.consumer_name_str().to_string() }</span></p>
-                                                        <p><strong>{ "Sub-Division" }</strong><span>{ subdiv_label }</span></p>
-                                                        <p><strong>{ "Mobile No" }</strong><span>{ c.mobile_no_str().to_string() }</span></p>
-                                                        <p class="full-width"><strong>{ "Address" }</strong><span>{ c.consumer_address_str().to_string() }</span></p>
-                                                    </div>
-
-                                                    <div class="action-container">
-                                                        {
-                                                            if let Some((lat, lng)) = coords {
-                                                                let dir_url = format!(
-                                                                    "https://www.google.com/maps/dir/?api=1&destination={lat},{lng}"
-                                                                );
-                                                                html! {
-                                                                    <a href={dir_url} target="_blank" rel="noopener noreferrer" class="map-btn">
-                                                                        { "🧭 Directions" }
-                                                                    </a>
-                                                                }
-                                                            } else {
-                                                                html! {
-                                                                    <button type="button" class="map-btn disabled" disabled=true>
-                                                                        { "🧭 No Location" }
-                                                                    </button>
-                                                                }
-                                                            }
+                                                {
+                                                    if let Some(tel) = phone {
+                                                        html! {
+                                                            <a href={format!("tel:{tel}")} class="call-btn">
+                                                                { "📞 Call" }
+                                                            </a>
                                                         }
-
-                                                        {
-                                                            if let Some(tel) = phone {
-                                                                html! {
-                                                                    <a href={format!("tel:{tel}")} class="call-btn">
-                                                                        { "📞 Call" }
-                                                                    </a>
-                                                                }
-                                                            } else {
-                                                                html! {
-                                                                    <button type="button" class="call-btn disabled" disabled=true>
-                                                                        { "📞 No Phone" }
-                                                                    </button>
-                                                                }
-                                                            }
+                                                    } else {
+                                                        html! {
+                                                            <button type="button" class="call-btn disabled" disabled=true>
+                                                                { "📞 No Phone" }
+                                                            </button>
                                                         }
-                                                    </div>
-                                                </div>
+                                                    }
+                                                }
                                             </div>
-                                        }
-                                    }) }
+                                        </div>
+                                    </div>
+                                }
+                            };
+
+                            html! {
+                                <div id="cardsGrid" class={grid_class}>
+                                    <div class="cards-col">
+                                        { for filtered.iter().enumerate().filter(|(idx, _)| idx % 2 == 0).map(|(idx, c)| render_card(idx, c)) }
+                                    </div>
+                                    <div class="cards-col">
+                                        { for filtered.iter().enumerate().filter(|(idx, _)| idx % 2 == 1).map(|(idx, c)| render_card(idx, c)) }
+                                    </div>
                                 </div>
                             }
                         }

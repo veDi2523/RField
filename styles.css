@@ -238,13 +238,30 @@ select option {
 .kpi-value { font-size: 1.6rem; font-weight: 800; }
 
 .cards-grid {
-    display: grid;
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
     gap: 16px;
-    align-items: start;
 }
 
-@media (min-width: 768px) { .cards-grid.desktop-layout { grid-template-columns: repeat(2, 1fr); } }
+.cards-col {
+    display: contents;
+}
+
+@media (min-width: 768px) {
+    .cards-grid.desktop-layout {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 16px;
+        align-items: start;
+    }
+
+    .cards-grid.desktop-layout .cards-col {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        min-width: 0;
+    }
+}
 
 .card {
     background: var(--glass-bg);
