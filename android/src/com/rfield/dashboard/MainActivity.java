@@ -5,11 +5,13 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
 import android.util.Log;
 import android.view.View;
 import android.view.Window;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -64,6 +66,32 @@ public class MainActivity extends Activity {
                 @SuppressWarnings("deprecation")
                 public boolean shouldOverrideUrlLoading(WebView view, String url) {
                     return safeHandleUrl(url);
+                }
+
+                @Override
+                public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                    Log.e(TAG, "WebView renderer gone (didCrash=" + (Build.VERSION.SDK_INT >= 26 && detail != null && detail.didCrash()) + ")");
+                    if (webView != null) {
+                        try {
+                            webView.destroy();
+                        } catch (Throwable ignored) {
+                        }
+                        webView = null;
+                    }
+                    TextView tv = new TextView(MainActivity.this);
+                    tv.setPadding(40, 80, 40, 40);
+                    tv.setTextColor(Color.parseColor("#0F172A"));
+                    tv.setBackgroundColor(Color.WHITE);
+                    tv.setTextSize(15f);
+                    tv.setText("Display engine restarted due to low memory. Tap to reload.");
+                    tv.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            recreate();
+                        }
+                    });
+                    setContentView(tv);
+                    return true;
                 }
             });
 

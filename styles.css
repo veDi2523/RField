@@ -67,12 +67,25 @@ body {
 .blob {
     position: absolute;
     border-radius: 50%;
-    filter: blur(140px);
     animation: float 25s infinite alternate ease-in-out;
 }
 
-.blob-1 { top: -15%; left: -10%; width: 50vw; height: 50vw; background: var(--blob-1); }
-.blob-2 { bottom: -15%; right: -10%; width: 50vw; height: 50vw; background: var(--blob-2); animation-delay: -7s; }
+.blob-1 {
+    top: -15%;
+    left: -10%;
+    width: 60vw;
+    height: 60vw;
+    background: radial-gradient(circle, var(--blob-1) 0%, transparent 70%);
+}
+
+.blob-2 {
+    bottom: -15%;
+    right: -10%;
+    width: 60vw;
+    height: 60vw;
+    background: radial-gradient(circle, var(--blob-2) 0%, transparent 70%);
+    animation-delay: -7s;
+}
 
 @keyframes float {
     0% { transform: translate(0, 0) scale(1); }
@@ -291,14 +304,16 @@ select option {
 }
 
 .card {
-    background: var(--glass-bg);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: rgba(255, 255, 255, 0.72);
     border: 1px solid var(--glass-border);
     box-shadow: 0 6px 20px -8px var(--glass-shadow);
     border-radius: 16px;
     overflow: hidden;
     position: relative;
+}
+
+[data-theme="dark"] .card {
+    background: rgba(17, 24, 39, 0.78);
 }
 
 .card:hover {
