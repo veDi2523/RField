@@ -1,12 +1,22 @@
 name: Build Android APK
 
 on:
-  workflow_dispatch:
   push:
+    tags:
+      - "v*"
     branches: ["main", "master"]
     paths:
       - "android/**"
       - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version tag (e.g. v1.0.1). Leave blank to auto-number."
+        required: false
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -14,6 +24,28 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Determine version
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          elif [[ -n "${{ github.event.inputs.version }}" ]]; then
+            VERSION="${{ github.event.inputs.version }}"
+            if [[ "$VERSION" != v* ]]; then
+              VERSION="v${VERSION}"
+            fi
+          else
+            VERSION="v1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          VERSION_NAME="${VERSION#v}"
+          VERSION_CODE="${GITHUB_RUN_NUMBER}"
+          echo "tag=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Building APK version: ${VERSION} (versionName=${VERSION_NAME}, versionCode=${VERSION_CODE})"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -37,13 +69,18 @@ jobs:
           rm -rf "$OUT"
           mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex" "$OUT/res_compiled"
 
+          # Stamp versionCode and versionName into a copy of AndroidManifest.xml
+          sed -e "s/android:versionCode=\"[^\"]*\"/android:versionCode=\"${{ steps.ver.outputs.code }}\"/" \
+              -e "s/android:versionName=\"[^\"]*\"/android:versionName=\"${{ steps.ver.outputs.name }}\"/" \
+              android/AndroidManifest.xml > "$OUT/AndroidManifest.xml"
+
           # 1. Compile Android resources
           "$BUILD_TOOLS/aapt2" compile --dir android/res -o "$OUT/res_compiled/resources.zip"
 
           # 2. Link resources and generate R.java + unsigned APK
           "$BUILD_TOOLS/aapt2" link \
             -I "$PLATFORM/android.jar" \
-            --manifest android/AndroidManifest.xml \
+            --manifest "$OUT/AndroidManifest.xml" \
             --java "$OUT/gen" \
             -o "$OUT/unsigned.apk" \
             "$OUT/res_compiled/resources.zip"
@@ -67,7 +104,7 @@ jobs:
           # 6. Align APK
           "$BUILD_TOOLS/zipalign" -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
-          # 7. Sign APK with a temporary keystore (installable on Android)
+          # 7. Sign APK with a keystore (installable on Android)
           keytool -genkeypair -v \
             -keystore "$OUT/debug.keystore" \
             -storepass android \
@@ -78,19 +115,29 @@ jobs:
             -validity 10000 \
             -dname "CN=RField,O=RField,C=IN"
 
+          APK_NAME="RField-${{ steps.ver.outputs.tag }}.apk"
           "$BUILD_TOOLS/apksigner" sign \
             --ks "$OUT/debug.keystore" \
             --ks-pass pass:android \
             --key-pass pass:android \
-            --out "$OUT/RField.apk" \
+            --out "$OUT/${APK_NAME}" \
             "$OUT/aligned.apk"
 
-          "$BUILD_TOOLS/apksigner" verify "$OUT/RField.apk"
-          ls -lh "$OUT/RField.apk"
+          "$BUILD_TOOLS/apksigner" verify "$OUT/${APK_NAME}"
+          ls -lh "$OUT/${APK_NAME}"
 
-      - name: Upload RField.apk artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RField-APK
-          path: android/build/RField.apk
-          retention-days: 30
+          name: RField-${{ steps.ver.outputs.tag }}
+          path: android/build/RField-${{ steps.ver.outputs.tag }}.apk
+          retention-days: 90
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: RField ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          make_latest: true
+          files: android/build/RField-${{ steps.ver.outputs.tag }}.apk
