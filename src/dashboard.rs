@@ -4,7 +4,8 @@ use wasm_bindgen_futures::spawn_local;
 use web_sys::{HtmlInputElement, HtmlSelectElement};
 use yew::prelude::*;
 
-use crate::api::fetch_all_consumers;
+use crate::api::{fetch_all_consumers, fetch_latest_version};
+use crate::cache::{current_time_label, load_cache, save_cache};
 use crate::map;
 use crate::models::Consumer;
 
@@ -18,6 +19,8 @@ pub struct DashboardProps {
 pub fn dashboard_page(props: &DashboardProps) -> Html {
     let consumers = use_state(Vec::<Consumer>::new);
     let loading = use_state(|| true);
+    let syncing = use_state(|| false);
+    let sync_note = use_state(|| String::from("Checking for updates..."));
     let error = use_state(|| Option::<String>::None);
     let search_query = use_state(String::new);
     let selected_subdiv = use_state(|| "all".to_string());
@@ -32,27 +35,121 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
         }
     });
 
-    // Fetch all rows from Supabase in paginated batches of 1000
+    // Helper: load from local cache first, then check 1-row version stamp on Supabase.
+    // Only downloads the full dataset when a new upload is detected or no cache exists.
     {
         let consumers = consumers.clone();
         let loading = loading.clone();
+        let syncing = syncing.clone();
+        let sync_note = sync_note.clone();
         let error = error.clone();
         use_effect_with((), move |_| {
+            let cached = load_cache();
+            let has_cache = if let Some(ref c) = cached {
+                consumers.set(c.rows.clone());
+                loading.set(false);
+                sync_note.set(format!("Saved {}", c.synced_at_label));
+                true
+            } else {
+                false
+            };
+
             spawn_local(async move {
-                match fetch_all_consumers().await {
-                    Ok(rows) => {
-                        consumers.set(rows);
-                        error.set(None);
+                syncing.set(true);
+                match fetch_latest_version().await {
+                    Ok(remote_version_opt) => {
+                        let remote_version = remote_version_opt.unwrap_or_else(|| "empty".to_string());
+                        let cache_matches = cached
+                            .as_ref()
+                            .map(|c| c.version == remote_version && !c.rows.is_empty())
+                            .unwrap_or(false);
+
+                        if cache_matches {
+                            if let Some(c) = cached {
+                                sync_note.set(format!("Up to date • Saved {}", c.synced_at_label));
+                            }
+                            error.set(None);
+                        } else {
+                            sync_note.set("Downloading latest list...".to_string());
+                            match fetch_all_consumers().await {
+                                Ok(rows) => {
+                                    save_cache(&remote_version, &rows);
+                                    let now = current_time_label();
+                                    consumers.set(rows);
+                                    sync_note.set(format!("Updated {now}"));
+                                    error.set(None);
+                                }
+                                Err(err) => {
+                                    if has_cache {
+                                        sync_note.set("Offline • Showing saved copy".to_string());
+                                    } else {
+                                        error.set(Some(err));
+                                    }
+                                }
+                            }
+                        }
                     }
                     Err(err) => {
-                        error.set(Some(err));
+                        if has_cache {
+                            sync_note.set("Offline • Showing saved copy".to_string());
+                        } else {
+                            error.set(Some(err));
+                        }
                     }
                 }
                 loading.set(false);
+                syncing.set(false);
             });
             || ()
         });
     }
+
+    // Manual force re-download handler
+    let on_manual_refresh = {
+        let consumers = consumers.clone();
+        let loading = loading.clone();
+        let syncing = syncing.clone();
+        let sync_note = sync_note.clone();
+        let error = error.clone();
+        Callback::from(move |_| {
+            if *syncing {
+                return;
+            }
+            let consumers = consumers.clone();
+            let loading = loading.clone();
+            let syncing = syncing.clone();
+            let sync_note = sync_note.clone();
+            let error = error.clone();
+            syncing.set(true);
+            sync_note.set("Re-downloading list...".to_string());
+            spawn_local(async move {
+                let remote_version = fetch_latest_version()
+                    .await
+                    .ok()
+                    .flatten()
+                    .unwrap_or_else(|| "manual".to_string());
+
+                match fetch_all_consumers().await {
+                    Ok(rows) => {
+                        save_cache(&remote_version, &rows);
+                        let now = current_time_label();
+                        consumers.set(rows);
+                        sync_note.set(format!("Re-downloaded {now}"));
+                        error.set(None);
+                    }
+                    Err(err) => {
+                        if consumers.is_empty() {
+                            error.set(Some(err));
+                        } else {
+                            sync_note.set("Download failed • Keeping saved copy".to_string());
+                        }
+                    }
+                }
+                loading.set(false);
+                syncing.set(false);
+            });
+        })
+    };
 
     // Build deduplicated, trimmed sub-division dropdown options (case-insensitive dedup)
     let sub_divisions: Vec<(String, String)> = {
@@ -210,6 +307,19 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
                             <span class="kpi-title">{ "📋 Total Displayed" }</span>
                             <span class="kpi-value" id="kpiTotal">{ total_visible }</span>
                         </div>
+                        <div class="kpi-card kpi-sync-card">
+                            <span class="kpi-title">{ "💾 Offline Copy" }</span>
+                            <span class="kpi-sync-note">{ (*sync_note).clone() }</span>
+                        </div>
+                        <button
+                            type="button"
+                            class="refresh-btn"
+                            onclick={on_manual_refresh}
+                            disabled={*syncing}
+                            title="Force re-download latest data from server"
+                        >
+                            { if *syncing { "⏳ Syncing..." } else { "↻ Re-download" } }
+                        </button>
                     </div>
 
                     {

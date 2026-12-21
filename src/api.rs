@@ -1,12 +1,54 @@
 use gloo_net::http::Request;
+use serde::Deserialize;
 
 use crate::config::{SUPABASE_ANON_KEY, SUPABASE_URL};
 use crate::models::{Consumer, NewConsumer};
 
 const PAGE_SIZE: usize = 1000;
 
+#[derive(Debug, Deserialize)]
+struct VersionRow {
+    id: i64,
+    updated_at: Option<String>,
+}
+
 fn consumers_base_url() -> String {
     format!("{}/rest/v1/consumers", SUPABASE_URL.trim_end_matches('/'))
+}
+
+/// Fetches a tiny 1-row version stamp (`max id` + `updated_at`) to avoid
+/// re-downloading the entire dataset when nothing new has been uploaded.
+pub async fn fetch_latest_version() -> Result<Option<String>, String> {
+    let url = format!(
+        "{}?select=id,updated_at&order=id.desc&limit=1",
+        consumers_base_url()
+    );
+
+    let resp = Request::get(&url)
+        .header("apikey", SUPABASE_ANON_KEY)
+        .header("Authorization", &format!("Bearer {SUPABASE_ANON_KEY}"))
+        .send()
+        .await
+        .map_err(|e| format!("Network error checking for updates: {e}"))?;
+
+    if !resp.ok() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Supabase version check failed (HTTP {status}): {body}"));
+    }
+
+    let rows: Vec<VersionRow> = resp
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse version response: {e}"))?;
+
+    Ok(rows.into_iter().next().map(|r| {
+        format!(
+            "{}|{}",
+            r.id,
+            r.updated_at.unwrap_or_default()
+        )
+    }))
 }
 
 /// Fetches ALL rows from `/rest/v1/consumers` in paginated batches of 1000 using the `Range` header.

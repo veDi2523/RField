@@ -236,6 +236,33 @@ select option {
 
 .kpi-title { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.3px; }
 .kpi-value { font-size: 1.6rem; font-weight: 800; }
+.kpi-sync-card { min-width: 190px; }
+.kpi-sync-note { font-size: 0.85rem; font-weight: 600; color: var(--text-main); line-height: 1.6rem; }
+
+.refresh-btn {
+    background: var(--glass-bg);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--glass-border);
+    color: var(--primary);
+    padding: 12px 18px;
+    border-radius: 14px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 8px 24px -10px var(--glass-shadow);
+}
+
+.refresh-btn:hover:not(:disabled) {
+    background: var(--primary);
+    color: white;
+    border-color: var(--primary);
+}
+
+.refresh-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
 
 .cards-grid {
     display: flex;

@@ -1,0 +1,46 @@
+use serde::{Deserialize, Serialize};
+
+use crate::models::Consumer;
+
+const CACHE_KEY: &str = "rfield_consumers_cache_v1";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CachedDataset {
+    pub version: String,
+    pub synced_at_label: String,
+    pub rows: Vec<Consumer>,
+}
+
+fn local_storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok().flatten()
+}
+
+pub fn load_cache() -> Option<CachedDataset> {
+    let storage = local_storage()?;
+    let raw = storage.get_item(CACHE_KEY).ok().flatten()?;
+    serde_json::from_str(&raw).ok()
+}
+
+pub fn save_cache(version: &str, rows: &[Consumer]) {
+    let Some(storage) = local_storage() else {
+        return;
+    };
+    let label = current_time_label();
+    let payload = CachedDataset {
+        version: version.to_string(),
+        synced_at_label: label,
+        rows: rows.to_vec(),
+    };
+    if let Ok(json) = serde_json::to_string(&payload) {
+        let _ = storage.set_item(CACHE_KEY, &json);
+    }
+}
+
+pub fn current_time_label() -> String {
+    let date = js_sys::Date::new_0();
+    let day = date.get_date();
+    let month = date.get_month() + 1;
+    let hours = date.get_hours();
+    let minutes = date.get_minutes();
+    format!("{day:02}/{month:02} {hours:02}:{minutes:02}")
+}
