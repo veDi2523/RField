@@ -4,7 +4,7 @@ Lightweight Rust (WebAssembly) + Yew + Supabase web app and minimal Android WebV
 
 ## Links
 - **Technician Dashboard:** https://venusbaruah.github.io/RField/#/
-- **Daily Excel Upload:** https://venusbaruah.github.io/RField/#/upload
+- **Daily Excel Upload:** https://veDi2523.github.io/RField/#/upload
 - **Android APK Releases:** https://github.com/VenusBaruah/RField/releases
 
 ## Features
