@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Defective Meters Dashboard</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link data-trunk rel="css" href="styles.css" />
+</head>
+<body>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // Thin Leaflet bridge called from Rust via wasm-bindgen
+        window.LeafletBridge = (function () {
+            let map = null;
+            let markerGroup = null;
+            let markersById = new Map();
+            let activeMarkerId = null;
+
+            function initMap(containerId) {
+                const el = document.getElementById(containerId);
+                if (!el) return;
+                if (map) {
+                    map.remove();
+                    map = null;
+                    markerGroup = null;
+                    markersById.clear();
+                    activeMarkerId = null;
+                }
+                map = L.map(containerId).setView([26.45, 91.25], 8);
+                L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=en', {
+                    attribution: '© Google Maps'
+                }).addTo(map);
+                markerGroup = L.featureGroup().addTo(map);
+            }
+
+            function destroyMap() {
+                if (map) {
+                    map.remove();
+                    map = null;
+                    markerGroup = null;
+                    markersById.clear();
+                    activeMarkerId = null;
+                }
+            }
+
+            function clearMarkers() {
+                if (markerGroup) {
+                    markerGroup.clearLayers();
+                }
+                markersById.clear();
+                activeMarkerId = null;
+            }
+
+            function escapeHtml(str) {
+                return String(str || '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+            }
+
+            function addMarker(id, lat, lng, meterNo, consumerName) {
+                if (!map || !markerGroup) return;
+                const marker = L.marker([lat, lng]).bindPopup(
+                    '<b>⚡ Meter:</b> ' + escapeHtml(meterNo) + '<br><b>👤 Name:</b> ' + escapeHtml(consumerName)
+                );
+                markerGroup.addLayer(marker);
+                markersById.set(id, marker);
+            }
+
+            function fitBounds() {
+                if (!map || !markerGroup) return;
+                const layers = markerGroup.getLayers();
+                if (layers.length > 0) {
+                    map.fitBounds(markerGroup.getBounds(), { padding: [30, 30], maxZoom: 16 });
+                }
+            }
+
+            function clearActiveMarker() {
+                if (activeMarkerId !== null) {
+                    const prev = markersById.get(activeMarkerId);
+                    if (prev && prev._icon) {
+                        prev._icon.classList.remove('blinking-red-marker');
+                    }
+                    activeMarkerId = null;
+                }
+                if (map) {
+                    map.closePopup();
+                }
+            }
+
+            function focusMarker(id) {
+                clearActiveMarker();
+                if (!map) return;
+                const marker = markersById.get(id);
+                if (!marker) return;
+                activeMarkerId = id;
+                map.panTo(marker.getLatLng());
+                marker.openPopup();
+                setTimeout(() => {
+                    if (activeMarkerId === id && marker._icon) {
+                        marker._icon.classList.add('blinking-red-marker');
+                    }
+                }, 50);
+            }
+
+            function invalidateSize() {
+                if (map) {
+                    setTimeout(() => {
+                        if (map) map.invalidateSize();
+                    }, 300);
+                }
+            }
+
+            return {
+                initMap,
+                destroyMap,
+                clearMarkers,
+                addMarker,
+                fitBounds,
+                clearActiveMarker,
+                focusMarker,
+                invalidateSize
+            };
+        })();
+    </script>
+</body>
+</html>

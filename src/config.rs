@@ -1,0 +1,2 @@
+pub const SUPABASE_URL: &str = "https://kttwiullkdgeojzndrbr.supabase.co";
+pub const SUPABASE_ANON_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt0dHdpdWxsa2RnZW9qem5kcmJyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg5MjM5ODIsImV4cCI6MjA5NDQ5OTk4Mn0.TxelhLKl2ultVTw-_vdilRcZxJrggwU2MDidAx7eFWM";

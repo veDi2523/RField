@@ -1,0 +1,7 @@
+target/
+dist/
+Defective List.html
+*.xlsx
+*.csv
+.DS_Store
+Thumbs.db
