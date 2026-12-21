@@ -1,0 +1,96 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main", "master"]
+    paths:
+      - "android/**"
+      - ".github/workflows/build-apk.yml"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build lightweight WebView APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS="$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)"
+          PLATFORM="$(find "$SDK/platforms" -maxdepth 1 -type d -name 'android-*' | sort -V | tail -n 1)"
+
+          echo "Using build-tools: $BUILD_TOOLS"
+          echo "Using platform:    $PLATFORM"
+
+          OUT="android/build"
+          rm -rf "$OUT"
+          mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex" "$OUT/res_compiled"
+
+          # 1. Compile Android resources
+          "$BUILD_TOOLS/aapt2" compile --dir android/res -o "$OUT/res_compiled/resources.zip"
+
+          # 2. Link resources and generate R.java + unsigned APK
+          "$BUILD_TOOLS/aapt2" link \
+            -I "$PLATFORM/android.jar" \
+            --manifest android/AndroidManifest.xml \
+            --java "$OUT/gen" \
+            -o "$OUT/unsigned.apk" \
+            "$OUT/res_compiled/resources.zip"
+
+          # 3. Compile Java sources
+          javac -source 11 -target 11 \
+            -classpath "$PLATFORM/android.jar" \
+            -d "$OUT/classes" \
+            android/src/com/rfield/dashboard/MainActivity.java \
+            $(find "$OUT/gen" -name "*.java")
+
+          # 4. Convert bytecode to classes.dex
+          "$BUILD_TOOLS/d8" \
+            --lib "$PLATFORM/android.jar" \
+            --output "$OUT/dex" \
+            $(find "$OUT/classes" -name "*.class")
+
+          # 5. Add classes.dex to APK
+          (cd "$OUT/dex" && zip -q "../unsigned.apk" classes.dex)
+
+          # 6. Align APK
+          "$BUILD_TOOLS/zipalign" -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
+
+          # 7. Sign APK with a temporary keystore (installable on Android)
+          keytool -genkeypair -v \
+            -keystore "$OUT/debug.keystore" \
+            -storepass android \
+            -alias rfield \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=RField,O=RField,C=IN"
+
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$OUT/debug.keystore" \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out "$OUT/RField.apk" \
+            "$OUT/aligned.apk"
+
+          "$BUILD_TOOLS/apksigner" verify "$OUT/RField.apk"
+          ls -lh "$OUT/RField.apk"
+
+      - name: Upload RField.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RField-APK
+          path: android/build/RField.apk
+          retention-days: 30

@@ -5,3 +5,7 @@ Defective List.html
 *.csv
 .DS_Store
 Thumbs.db
+android/build/
+*.apk
+*.keystore
+*.jks
