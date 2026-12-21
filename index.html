@@ -42,7 +42,29 @@
                     keepBuffer: 1
                 }).addTo(map);
                 markerGroup = L.featureGroup().addTo(map);
+                addLocateControl();
                 startUserLocation();
+            }
+
+            function addLocateControl() {
+                if (!map) return;
+                const LocateControl = L.Control.extend({
+                    options: { position: 'bottomright' },
+                    onAdd: function () {
+                        const btn = L.DomUtil.create('button', 'leaflet-locate-btn');
+                        btn.type = 'button';
+                        btn.title = 'Go to my location';
+                        btn.setAttribute('aria-label', 'Go to my location');
+                        btn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line></svg>';
+                        L.DomEvent.disableClickPropagation(btn);
+                        L.DomEvent.on(btn, 'click', function (e) {
+                            L.DomEvent.preventDefault(e);
+                            centerOnUser();
+                        });
+                        return btn;
+                    }
+                });
+                new LocateControl().addTo(map);
             }
 
             function updateUserMarker(lat, lng, acc) {
@@ -58,6 +80,12 @@
                     userMarker = L.marker(userLatLng, { icon: icon, zIndexOffset: 2000 })
                         .addTo(map)
                         .bindPopup('<b>📍 Your Location</b>');
+                    userMarker.on('click', function () {
+                        if (map && userLatLng) {
+                            map.setView(userLatLng, Math.max(map.getZoom(), 16), { animate: false });
+                            userMarker.openPopup();
+                        }
+                    });
                 } else {
                     userMarker.setLatLng(userLatLng);
                 }
@@ -113,8 +141,16 @@
 
             function centerOnUser() {
                 if (!map) return false;
+                if (window.AndroidLocation && typeof window.AndroidLocation.isLocationEnabled === 'function') {
+                    try {
+                        if (!window.AndroidLocation.isLocationEnabled()) {
+                            window.AndroidLocation.promptEnableLocation();
+                            return false;
+                        }
+                    } catch (e) {}
+                }
                 if (userLatLng) {
-                    map.setView(userLatLng, Math.max(map.getZoom(), 15), { animate: false });
+                    map.setView(userLatLng, Math.max(map.getZoom(), 16), { animate: false });
                     if (userMarker) userMarker.openPopup();
                     return true;
                 }
@@ -125,7 +161,7 @@
                 const onSuccess = (pos) => {
                     if (!map || !pos || !pos.coords) return;
                     updateUserMarker(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy || 0);
-                    map.setView(userLatLng, Math.max(map.getZoom(), 15), { animate: false });
+                    map.setView(userLatLng, Math.max(map.getZoom(), 16), { animate: false });
                     if (userMarker) userMarker.openPopup();
                 };
                 // Try fast network/cached fix first, then high accuracy
@@ -135,10 +171,12 @@
                         navigator.geolocation.getCurrentPosition(
                             onSuccess,
                             (err) => {
-                                if (err && err.code === 1) {
+                                if (window.AndroidLocation && typeof window.AndroidLocation.promptEnableLocation === 'function') {
+                                    window.AndroidLocation.promptEnableLocation();
+                                } else if (err && err.code === 1) {
                                     alert('Please allow Location permission for RField to show your position on the map.');
                                 } else {
-                                    alert('Could not get your location. Please turn on GPS/Location and try again.');
+                                    alert('Location seems to be turned off. Please turn on GPS/Location and try again.');
                                 }
                             },
                             { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }

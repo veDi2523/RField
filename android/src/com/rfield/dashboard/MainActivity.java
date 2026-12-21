@@ -2,18 +2,24 @@ package com.rfield.dashboard;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
 import android.view.Window;
 import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -170,11 +176,56 @@ public class MainActivity extends Activity {
                 }
             });
 
+            webView.addJavascriptInterface(new AndroidLocationBridge(), "AndroidLocation");
             requestLocationPermissionIfNeeded();
             webView.loadUrl(APP_URL);
         } catch (Throwable t) {
             Log.e(TAG, "Startup crash caught", t);
             showErrorScreen(t);
+        }
+    }
+
+    private class AndroidLocationBridge {
+        @JavascriptInterface
+        public boolean isLocationEnabled() {
+            try {
+                LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+                if (lm == null) return false;
+                return lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                        || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void promptEnableLocation() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (!hasLocationPermission()) {
+                        requestLocationPermissionIfNeeded();
+                        return;
+                    }
+                    if (!isLocationEnabled()) {
+                        new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("Turn on Location")
+                            .setMessage("Location / GPS is currently turned off. Turn it on to see your position on the map.")
+                            .setPositiveButton("Turn On", new DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(DialogInterface dialog, int which) {
+                                    try {
+                                        startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+                                    } catch (ActivityNotFoundException e) {
+                                        Toast.makeText(MainActivity.this, "Open phone Settings to enable Location", Toast.LENGTH_SHORT).show();
+                                    }
+                                }
+                            })
+                            .setNegativeButton("Cancel", null)
+                            .show();
+                    }
+                }
+            });
         }
     }
 
