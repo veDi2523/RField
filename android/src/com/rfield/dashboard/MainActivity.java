@@ -35,8 +35,8 @@ import java.io.StringWriter;
 
 public class MainActivity extends Activity {
     private static final String TAG = "RField";
-    private static final String APP_URL = "https://venusbaruah.github.io/RField/#/";
-    private static final String APP_HOST = "venusbaruah.github.io";
+    private static final String APP_URL = "https://veDi2523.github.io/RField/#/";
+    private static final String APP_HOST = "veDi2523.github.io";
 
     private WebView webView;
     private GeolocationPermissions.Callback pendingGeoCallback;
