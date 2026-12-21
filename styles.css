@@ -119,6 +119,45 @@ header {
     }
 }
 
+.header-title-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.admin-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
+    color: #ffffff;
+    text-decoration: none;
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    box-shadow: 0 4px 12px -2px var(--badge-bg);
+}
+
+.admin-pill-btn:hover {
+    filter: brightness(1.08);
+}
+
+.admin-notif-badge {
+    background: #ef4444;
+    color: #ffffff;
+    font-size: 0.7rem;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 999px;
+    line-height: 1.2;
+}
+
+.search-form {
+    display: contents;
+}
+
 h1 {
     margin: 0;
     font-size: 1.6rem;

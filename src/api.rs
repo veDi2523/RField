@@ -217,8 +217,52 @@ pub async fn fetch_device_latest_request(
     Ok(rows.into_iter().next())
 }
 
-/// Fetches all pending re-download requests (shown on the admin `#/upload` page).
+/// Auto-rejects any pending re-download requests older than 24 hours.
+pub async fn expire_stale_requests() -> Result<(), String> {
+    let now_ms = js_sys::Date::now();
+    let cutoff_ms = now_ms - (24.0 * 60.0 * 60.0 * 1000.0);
+    let cutoff_iso = js_sys::Date::new(&cutoff_ms.into())
+        .to_iso_string()
+        .as_string()
+        .unwrap_or_default();
+    let now_iso = js_sys::Date::new_0()
+        .to_iso_string()
+        .as_string()
+        .unwrap_or_default();
+
+    let url = format!(
+        "{}?status=eq.pending&requested_at=lt.{cutoff_iso}",
+        requests_base_url()
+    );
+    let payload = serde_json::json!({
+        "status": "rejected",
+        "resolved_at": now_iso,
+    })
+    .to_string();
+
+    let resp = Request::patch(&url)
+        .header("apikey", SUPABASE_ANON_KEY)
+        .header("Authorization", &format!("Bearer {SUPABASE_ANON_KEY}"))
+        .header("Content-Type", "application/json")
+        .header("Prefer", "return=minimal")
+        .body(payload)
+        .map_err(|e| format!("Failed to build expire request: {e}"))?
+        .send()
+        .await
+        .map_err(|e| format!("Network error expiring stale requests: {e}"))?;
+
+    if !resp.ok() {
+        let status_code = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Failed to expire requests (HTTP {status_code}): {body}"));
+    }
+
+    Ok(())
+}
+
+/// Fetches all pending re-download requests (auto-expiring ones older than 24h first).
 pub async fn fetch_pending_requests() -> Result<Vec<RedownloadRequest>, String> {
+    let _ = expire_stale_requests().await;
     let url = format!(
         "{}?select=id,device_id,device_label,status,requested_at&status=eq.pending&order=id.desc",
         requests_base_url()

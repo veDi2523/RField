@@ -5,13 +5,15 @@ use web_sys::{HtmlInputElement, HtmlSelectElement};
 use yew::prelude::*;
 
 use crate::api::{
-    fetch_all_consumers, fetch_device_latest_request, fetch_latest_version,
-    submit_redownload_request, update_request_status,
+    expire_stale_requests, fetch_all_consumers, fetch_device_latest_request, fetch_latest_version,
+    fetch_pending_requests, submit_redownload_request, update_request_status,
 };
 use crate::cache::{
-    current_time_label, device_label, get_or_create_device_id, get_tech_name, load_cache,
-    save_cache, save_tech_name,
+    current_time_label, device_label, get_or_create_device_id, get_tech_name, is_admin_unlocked,
+    load_cache, save_cache, save_tech_name, set_admin_unlocked,
 };
+
+const ADMIN_UNLOCK_CODE: &str = "8638710946VENUS";
 use crate::map;
 use crate::models::Consumer;
 
@@ -43,6 +45,8 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
     let req_state = use_state(|| RedownloadReqState::Idle);
     let tech_name = use_state(get_tech_name);
     let name_draft = use_state(String::new);
+    let admin_unlocked = use_state(is_admin_unlocked);
+    let admin_pending_count = use_state(|| 0usize);
 
     // Initialize Leaflet map once on mount and destroy on unmount
     use_effect_with((), |_| {
@@ -76,7 +80,8 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
             spawn_local(async move {
                 syncing.set(true);
 
-                // 1. Check if this device has a pending/approved re-download request
+                // 1. Auto-expire requests older than 24h, then check this device's latest request
+                let _ = expire_stale_requests().await;
                 let mut approved_req_id: Option<i64> = None;
                 if let Ok(Some(latest_req)) = fetch_device_latest_request(&dev_id).await {
                     match latest_req.status.as_str() {
@@ -140,7 +145,24 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
         });
     }
 
-    // Approval-gated manual re-download button
+    // When admin mode is unlocked on this device, load pending approval count for the badge
+    {
+        let admin_pending_count = admin_pending_count.clone();
+        let unlocked = *admin_unlocked;
+        use_effect_with(unlocked, move |&is_unlocked| {
+            if is_unlocked {
+                let admin_pending_count = admin_pending_count.clone();
+                spawn_local(async move {
+                    if let Ok(list) = fetch_pending_requests().await {
+                        admin_pending_count.set(list.len());
+                    }
+                });
+            }
+            || ()
+        });
+    }
+
+    // Manual force re-download (approval-gated) button
     let on_manual_refresh = {
         let consumers = consumers.clone();
         let loading = loading.clone();
@@ -167,6 +189,7 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
                 match current_state {
                     RedownloadReqState::Pending(_) => {
                         sync_note.set("Checking approval status...".to_string());
+                        let _ = expire_stale_requests().await;
                         match fetch_device_latest_request(&dev_id).await {
                             Ok(Some(latest)) => match latest.status.as_str() {
                                 "approved" => {
@@ -324,6 +347,19 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
         })
     };
 
+    let on_search_submit = {
+        let search_query = search_query.clone();
+        let admin_unlocked = admin_unlocked.clone();
+        Callback::from(move |e: SubmitEvent| {
+            e.prevent_default();
+            if search_query.trim() == ADMIN_UNLOCK_CODE {
+                set_admin_unlocked();
+                admin_unlocked.set(true);
+                search_query.set(String::new());
+            }
+        })
+    };
+
     let on_subdiv_change = {
         let selected_subdiv = selected_subdiv.clone();
         Callback::from(move |e: Event| {
@@ -397,16 +433,39 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
                 }
             }
             <header>
-                <h1>{ "O&M Field Visit" }</h1>
+                <div class="header-title-row">
+                    <h1>{ "O&M Field Visit" }</h1>
+                    {
+                        if *admin_unlocked {
+                            let badge = *admin_pending_count;
+                            html! {
+                                <a href="#/upload" class="admin-pill-btn" title="Open Admin & Approvals Panel">
+                                    { "🔐 Admin" }
+                                    {
+                                        if badge > 0 {
+                                            html! { <span class="admin-notif-badge">{ badge }</span> }
+                                        } else {
+                                            html! {}
+                                        }
+                                    }
+                                </a>
+                            }
+                        } else {
+                            html! {}
+                        }
+                    }
+                </div>
                 <div class="controls">
-                    <input
-                        type="text"
-                        id="dashboardSearch"
-                        class="search-bar"
-                        placeholder="🔍 Search consumer, meter, address..."
-                        value={(*search_query).clone()}
-                        oninput={on_search_input}
-                    />
+                    <form class="search-form" onsubmit={on_search_submit}>
+                        <input
+                            type="text"
+                            id="dashboardSearch"
+                            class="search-bar"
+                            placeholder="🔍 Search consumer, meter, address..."
+                            value={(*search_query).clone()}
+                            oninput={on_search_input}
+                        />
+                    </form>
 
                     <select
                         id="subdivFilter"

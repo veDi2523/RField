@@ -5,6 +5,7 @@ use crate::models::Consumer;
 const CACHE_KEY: &str = "rfield_consumers_cache_v1";
 const DEVICE_ID_KEY: &str = "rfield_device_id_v1";
 const TECH_NAME_KEY: &str = "rfield_tech_name_v1";
+const ADMIN_UNLOCK_KEY: &str = "rfield_admin_unlocked_v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedDataset {
@@ -90,5 +91,18 @@ pub fn save_tech_name(name: &str) {
     }
     if let Some(storage) = local_storage() {
         let _ = storage.set_item(TECH_NAME_KEY, trimmed);
+    }
+}
+
+pub fn is_admin_unlocked() -> bool {
+    local_storage()
+        .and_then(|s| s.get_item(ADMIN_UNLOCK_KEY).ok().flatten())
+        .map(|v| v == "true")
+        .unwrap_or(false)
+}
+
+pub fn set_admin_unlocked() {
+    if let Some(storage) = local_storage() {
+        let _ = storage.set_item(ADMIN_UNLOCK_KEY, "true");
     }
 }
