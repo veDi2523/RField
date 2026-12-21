@@ -343,7 +343,7 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
     html! {
         <div class="container">
             <header>
-                <h1>{ "Defective Meters Dashboard" }</h1>
+                <h1>{ "O&M Field Visit" }</h1>
                 <div class="controls">
                     <input
                         type="text"
@@ -385,42 +385,46 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
 
             <div class="dashboard-workspace">
                 <div class="list-column">
-                    <div class="kpi-container">
-                        <div class="kpi-card">
-                            <span class="kpi-title">{ "📋 Total Displayed" }</span>
-                            <span class="kpi-value" id="kpiTotal">{ total_visible }</span>
+                    <div class="kpi-container sticky-controls">
+                        <div class="kpi-row">
+                            <div class="kpi-card">
+                                <span class="kpi-title">{ "📋 Total Displayed" }</span>
+                                <span class="kpi-value" id="kpiTotal">{ total_visible }</span>
+                            </div>
+                            <div class="kpi-card kpi-sync-card">
+                                <span class="kpi-title">{ "💾 Offline Copy" }</span>
+                                <span class="kpi-sync-note">{ (*sync_note).clone() }</span>
+                            </div>
                         </div>
-                        <div class="kpi-card kpi-sync-card">
-                            <span class="kpi-title">{ "💾 Offline Copy" }</span>
-                            <span class="kpi-sync-note">{ (*sync_note).clone() }</span>
-                        </div>
-                        <button
-                            type="button"
-                            class="refresh-btn"
-                            onclick={on_manual_refresh}
-                            disabled={*syncing}
-                            title="Request permission from admin to re-download data"
-                        >
-                            {
-                                if *syncing {
-                                    "⏳ Working...".to_string()
-                                } else {
-                                    match &*req_state {
-                                        RedownloadReqState::Idle => "↻ Request Re-download".to_string(),
-                                        RedownloadReqState::Pending(_) => "⏳ Check Approval".to_string(),
-                                        RedownloadReqState::Rejected => "↻ Re-request Download".to_string(),
+                        <div class="kpi-row kpi-actions-row">
+                            <button
+                                type="button"
+                                class="refresh-btn"
+                                onclick={on_manual_refresh}
+                                disabled={*syncing}
+                                title="Request permission from admin to re-download data"
+                            >
+                                {
+                                    if *syncing {
+                                        "⏳ Working...".to_string()
+                                    } else {
+                                        match &*req_state {
+                                            RedownloadReqState::Idle => "↻ Request Re-download".to_string(),
+                                            RedownloadReqState::Pending(_) => "⏳ Check Approval".to_string(),
+                                            RedownloadReqState::Rejected => "↻ Re-request Download".to_string(),
+                                        }
                                     }
                                 }
-                            }
-                        </button>
-                        <button
-                            type="button"
-                            class="btn-locate"
-                            onclick={on_locate_me}
-                            title="Center map on your current location"
-                        >
-                            { "📍 My Location" }
-                        </button>
+                            </button>
+                            <button
+                                type="button"
+                                class="btn-locate"
+                                onclick={on_locate_me}
+                                title="Center map on your current location"
+                            >
+                                { "📍 My Location" }
+                            </button>
+                        </div>
                     </div>
 
                     {

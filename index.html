@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Defective Meters Dashboard</title>
+    <title>O&M Field Visit</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link data-trunk rel="css" href="styles.css" />
 </head>
@@ -20,6 +20,8 @@
             let markersById = new Map();
             let activeHighlight = null;
             let activeMarkerId = null;
+            let labelLayer = null;
+            let labelRefreshTimer = null;
             let userMarker = null;
             let userAccuracy = null;
             let userLatLng = null;
@@ -42,8 +44,73 @@
                     keepBuffer: 1
                 }).addTo(map);
                 markerGroup = L.featureGroup().addTo(map);
+                labelLayer = L.layerGroup().addTo(map);
+                map.on('zoomend moveend', scheduleMeterLabels);
                 addLocateControl();
                 startUserLocation();
+            }
+
+            function scheduleMeterLabels() {
+                if (labelRefreshTimer) {
+                    clearTimeout(labelRefreshTimer);
+                }
+                labelRefreshTimer = setTimeout(updateMeterLabels, 120);
+            }
+
+            // Show Meter No on top of visible dots without cluttering (zoom >= 13 + screen-space collision check)
+            function updateMeterLabels() {
+                if (!map || !labelLayer) return;
+                labelLayer.clearLayers();
+                if (map.getZoom() < 13) return;
+
+                const bounds = map.getBounds().pad(0.1);
+                const occupied = [];
+                const MAX_LABELS = 60;
+
+                const tryPlace = (id, info, isPriority) => {
+                    if (!info.meterNo) return false;
+                    if (!bounds.contains([info.lat, info.lng])) return false;
+                    const pt = map.latLngToContainerPoint([info.lat, info.lng]);
+                    const estW = Math.max(46, info.meterNo.length * 7 + 12);
+                    const estH = 20;
+                    const box = {
+                        left: pt.x - estW / 2,
+                        right: pt.x + estW / 2,
+                        top: pt.y - 30,
+                        bottom: pt.y - 30 + estH
+                    };
+                    if (!isPriority) {
+                        for (let i = 0; i < occupied.length; i++) {
+                            const o = occupied[i];
+                            if (!(box.right < o.left - 4 || box.left > o.right + 4 || box.bottom < o.top - 2 || box.top > o.bottom + 2)) {
+                                return false;
+                            }
+                        }
+                    }
+                    occupied.push(box);
+                    const icon = L.divIcon({
+                        className: 'meter-label-wrapper',
+                        html: '<div class="meter-label-pill' + (isPriority ? ' active' : '') + '">' + escapeHtml(info.meterNo) + '</div>',
+                        iconSize: [0, 0],
+                        iconAnchor: [0, 0]
+                    });
+                    L.marker([info.lat, info.lng], { icon: icon, interactive: false, zIndexOffset: isPriority ? 1500 : 200 }).addTo(labelLayer);
+                    return true;
+                };
+
+                // Always place the currently selected card's meter label first
+                if (activeMarkerId !== null && markersById.has(activeMarkerId)) {
+                    tryPlace(activeMarkerId, markersById.get(activeMarkerId), true);
+                }
+
+                let placed = occupied.length;
+                for (const [id, info] of markersById.entries()) {
+                    if (placed >= MAX_LABELS) break;
+                    if (id === activeMarkerId) continue;
+                    if (tryPlace(id, info, false)) {
+                        placed++;
+                    }
+                }
             }
 
             function addLocateControl() {
@@ -207,6 +274,14 @@
                     map.removeLayer(activeHighlight);
                     activeHighlight = null;
                 }
+                if (labelRefreshTimer) {
+                    clearTimeout(labelRefreshTimer);
+                    labelRefreshTimer = null;
+                }
+                if (labelLayer && map) {
+                    map.removeLayer(labelLayer);
+                    labelLayer = null;
+                }
                 if (map) {
                     map.remove();
                     map = null;
@@ -221,6 +296,9 @@
                 clearActiveMarker();
                 if (markerGroup) {
                     markerGroup.clearLayers();
+                }
+                if (labelLayer) {
+                    labelLayer.clearLayers();
                 }
                 markersById.clear();
             }
@@ -238,14 +316,14 @@
                 const popupHtml = '<b>⚡ Meter:</b> ' + escapeHtml(meterNo) + '<br><b>👤 Name:</b> ' + escapeHtml(consumerName);
                 const circle = L.circleMarker([lat, lng], {
                     renderer: canvasRenderer,
-                    radius: 6,
+                    radius: 9,
                     color: '#ffffff',
-                    weight: 1.5,
+                    weight: 2.5,
                     fillColor: '#6366f1',
-                    fillOpacity: 0.88
+                    fillOpacity: 0.92
                 }).bindPopup(popupHtml);
                 markerGroup.addLayer(circle);
-                markersById.set(id, { lat, lng, popupHtml });
+                markersById.set(id, { lat, lng, meterNo: String(meterNo || ''), popupHtml });
             }
 
             function fitBounds() {
@@ -254,6 +332,7 @@
                 if (layers.length > 0) {
                     map.fitBounds(markerGroup.getBounds(), { padding: [30, 30], maxZoom: 16, animate: false });
                 }
+                scheduleMeterLabels();
             }
 
             function clearActiveMarker() {
@@ -277,6 +356,7 @@
                 activeHighlight = L.marker(latLng).addTo(map).bindPopup(info.popupHtml);
                 map.setView(latLng, Math.max(map.getZoom(), 14), { animate: false });
                 activeHighlight.openPopup();
+                scheduleMeterLabels();
                 setTimeout(() => {
                     if (activeMarkerId === id && activeHighlight && activeHighlight._icon) {
                         activeHighlight._icon.classList.add('blinking-red-marker');
