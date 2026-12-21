@@ -33,6 +33,8 @@ public class MainActivity extends Activity {
     private static final String APP_HOST = "venusbaruah.github.io";
 
     private WebView webView;
+    private GeolocationPermissions.Callback pendingGeoCallback;
+    private String pendingGeoOrigin;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -103,8 +105,14 @@ public class MainActivity extends Activity {
             webView.setWebChromeClient(new WebChromeClient() {
                 @Override
                 public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
-                    if (callback != null) {
-                        callback.invoke(origin, true, false);
+                    if (hasLocationPermission()) {
+                        if (callback != null) {
+                            callback.invoke(origin, true, false);
+                        }
+                    } else {
+                        pendingGeoOrigin = origin;
+                        pendingGeoCallback = callback;
+                        requestLocationPermissionIfNeeded();
                     }
                 }
 
@@ -170,19 +178,42 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean hasLocationPermission() {
+        if (Build.VERSION.SDK_INT < 23) {
+            return true;
+        }
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private void requestLocationPermissionIfNeeded() {
         try {
-            if (Build.VERSION.SDK_INT >= 23) {
-                boolean hasFine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-                boolean hasCoarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-                if (!hasFine && !hasCoarse) {
-                    requestPermissions(new String[]{
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                    }, 1001);
-                }
+            if (Build.VERSION.SDK_INT >= 23 && !hasLocationPermission()) {
+                requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                }, 1001);
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 1001) {
+            boolean granted = hasLocationPermission();
+            if (pendingGeoCallback != null) {
+                pendingGeoCallback.invoke(pendingGeoOrigin, granted, false);
+                pendingGeoCallback = null;
+                pendingGeoOrigin = null;
+            }
+            if (granted && webView != null) {
+                webView.evaluateJavascript(
+                    "window.LeafletBridge && window.LeafletBridge.startUserLocation && window.LeafletBridge.startUserLocation();",
+                    null
+                );
+            }
         }
     }
 

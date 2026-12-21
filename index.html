@@ -45,51 +45,66 @@
                 startUserLocation();
             }
 
+            function updateUserMarker(lat, lng, acc) {
+                if (!map) return;
+                userLatLng = [lat, lng];
+                if (!userMarker) {
+                    const icon = L.divIcon({
+                        className: 'user-location-wrapper',
+                        html: '<div class="user-location-dot"></div>',
+                        iconSize: [22, 22],
+                        iconAnchor: [11, 11]
+                    });
+                    userMarker = L.marker(userLatLng, { icon: icon, zIndexOffset: 2000 })
+                        .addTo(map)
+                        .bindPopup('<b>📍 Your Location</b>');
+                } else {
+                    userMarker.setLatLng(userLatLng);
+                }
+
+                if (acc > 0 && acc < 5000) {
+                    if (!userAccuracy) {
+                        userAccuracy = L.circle(userLatLng, {
+                            radius: acc,
+                            color: '#10b981',
+                            weight: 1.5,
+                            fillColor: '#10b981',
+                            fillOpacity: 0.14,
+                            interactive: false
+                        }).addTo(map);
+                    } else {
+                        userAccuracy.setLatLng(userLatLng);
+                        userAccuracy.setRadius(acc);
+                    }
+                }
+            }
+
             function startUserLocation() {
                 if (!navigator.geolocation || !map) return;
                 try {
+                    if (geoWatchId !== null) {
+                        navigator.geolocation.clearWatch(geoWatchId);
+                        geoWatchId = null;
+                    }
+                    // Fast initial fix using network/Wi-Fi (works indoors immediately)
+                    navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                            if (pos && pos.coords) {
+                                updateUserMarker(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy || 0);
+                            }
+                        },
+                        () => {},
+                        { enableHighAccuracy: false, maximumAge: 60000, timeout: 10000 }
+                    );
+                    // Continuous high-accuracy GPS refinement
                     geoWatchId = navigator.geolocation.watchPosition(
                         (pos) => {
-                            if (!map || !pos || !pos.coords) return;
-                            const lat = pos.coords.latitude;
-                            const lng = pos.coords.longitude;
-                            const acc = pos.coords.accuracy || 0;
-                            userLatLng = [lat, lng];
-
-                            if (!userMarker) {
-                                const icon = L.divIcon({
-                                    className: 'user-location-wrapper',
-                                    html: '<div class="user-location-dot"></div>',
-                                    iconSize: [20, 20],
-                                    iconAnchor: [10, 10]
-                                });
-                                userMarker = L.marker(userLatLng, { icon: icon, zIndexOffset: 1000 })
-                                    .addTo(map)
-                                    .bindPopup('<b>📍 Your Location</b>');
-                            } else {
-                                userMarker.setLatLng(userLatLng);
-                            }
-
-                            if (acc > 0 && acc < 5000) {
-                                if (!userAccuracy) {
-                                    userAccuracy = L.circle(userLatLng, {
-                                        radius: acc,
-                                        color: '#10b981',
-                                        weight: 1,
-                                        fillColor: '#10b981',
-                                        fillOpacity: 0.12,
-                                        interactive: false
-                                    }).addTo(map);
-                                } else {
-                                    userAccuracy.setLatLng(userLatLng);
-                                    userAccuracy.setRadius(acc);
-                                }
+                            if (pos && pos.coords) {
+                                updateUserMarker(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy || 0);
                             }
                         },
-                        () => {
-                            // Silently ignore if location permission denied or unavailable
-                        },
-                        { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 }
+                        () => {},
+                        { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 }
                     );
                 } catch (e) {
                     // Ignore geolocation errors on restricted devices
@@ -103,31 +118,34 @@
                     if (userMarker) userMarker.openPopup();
                     return true;
                 }
-                if (navigator.geolocation) {
-                    navigator.geolocation.getCurrentPosition(
-                        (pos) => {
-                            if (!map || !pos || !pos.coords) return;
-                            userLatLng = [pos.coords.latitude, pos.coords.longitude];
-                            if (!userMarker) {
-                                const icon = L.divIcon({
-                                    className: 'user-location-wrapper',
-                                    html: '<div class="user-location-dot"></div>',
-                                    iconSize: [20, 20],
-                                    iconAnchor: [10, 10]
-                                });
-                                userMarker = L.marker(userLatLng, { icon: icon, zIndexOffset: 1000 })
-                                    .addTo(map)
-                                    .bindPopup('<b>📍 Your Location</b>');
-                            } else {
-                                userMarker.setLatLng(userLatLng);
-                            }
-                            map.setView(userLatLng, Math.max(map.getZoom(), 15), { animate: false });
-                            userMarker.openPopup();
-                        },
-                        () => {},
-                        { enableHighAccuracy: true, timeout: 10000 }
-                    );
+                if (!navigator.geolocation) {
+                    alert('Location is not supported on this device/browser.');
+                    return false;
                 }
+                const onSuccess = (pos) => {
+                    if (!map || !pos || !pos.coords) return;
+                    updateUserMarker(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy || 0);
+                    map.setView(userLatLng, Math.max(map.getZoom(), 15), { animate: false });
+                    if (userMarker) userMarker.openPopup();
+                };
+                // Try fast network/cached fix first, then high accuracy
+                navigator.geolocation.getCurrentPosition(
+                    onSuccess,
+                    () => {
+                        navigator.geolocation.getCurrentPosition(
+                            onSuccess,
+                            (err) => {
+                                if (err && err.code === 1) {
+                                    alert('Please allow Location permission for RField to show your position on the map.');
+                                } else {
+                                    alert('Could not get your location. Please turn on GPS/Location and try again.');
+                                }
+                            },
+                            { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+                        );
+                    },
+                    { enableHighAccuracy: false, maximumAge: 60000, timeout: 8000 }
+                );
                 return false;
             }
 
@@ -245,6 +263,7 @@
                 clearActiveMarker,
                 focusMarker,
                 centerOnUser,
+                startUserLocation,
                 invalidateSize
             };
         })();
