@@ -92,14 +92,15 @@ jobs:
             android/src/com/rfield/dashboard/MainActivity.java \
             $(find "$OUT/gen" -name "*.java")
 
-          # 4. Convert bytecode to classes.dex
+          # 4. Convert bytecode to classes.dex (explicit min-api 24)
           "$BUILD_TOOLS/d8" \
+            --min-api 24 \
             --lib "$PLATFORM/android.jar" \
             --output "$OUT/dex" \
             $(find "$OUT/classes" -name "*.class")
 
-          # 5. Add classes.dex to APK
-          (cd "$OUT/dex" && zip -q "../unsigned.apk" classes.dex)
+          # 5. Add classes.dex to APK (uncompressed for clean loading)
+          (cd "$OUT/dex" && zip -0 -q "../unsigned.apk" classes.dex)
 
           # 6. Align APK
           "$BUILD_TOOLS/zipalign" -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"

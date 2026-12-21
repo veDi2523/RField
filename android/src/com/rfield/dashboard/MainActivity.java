@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
+import android.util.Log;
 import android.view.View;
 import android.view.Window;
 import android.webkit.WebChromeClient;
@@ -14,9 +15,15 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
+
 public class MainActivity extends Activity {
+    private static final String TAG = "RField";
     private static final String APP_URL = "https://venusbaruah.github.io/RField/#/";
     private static final String APP_HOST = "venusbaruah.github.io";
 
@@ -26,69 +33,128 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        Window window = getWindow();
-        if (window != null) {
-            window.setStatusBarColor(Color.parseColor("#6366F1"));
+        try {
+            Window window = getWindow();
+            if (window != null) {
+                window.setStatusBarColor(Color.parseColor("#6366F1"));
+            }
+
+            webView = new WebView(this);
+            webView.setFitsSystemWindows(true);
+            webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            setContentView(webView);
+
+            WebSettings settings = webView.getSettings();
+            settings.setJavaScriptEnabled(true);
+            settings.setDomStorageEnabled(true);
+            settings.setLoadWithOverviewMode(true);
+            settings.setUseWideViewPort(true);
+            settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+            settings.setSupportMultipleWindows(true);
+            settings.setJavaScriptCanOpenWindowsAutomatically(true);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+
+            webView.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    return request != null && handleUri(request.getUrl());
+                }
+
+                @Override
+                @SuppressWarnings("deprecation")
+                public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                    return safeHandleUrl(url);
+                }
+            });
+
+            // Handle target="_blank" links (e.g., Directions button) safely without synchronous destroy()
+            webView.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                    try {
+                        WebView.HitTestResult result = view.getHitTestResult();
+                        if (result != null && result.getExtra() != null) {
+                            safeHandleUrl(result.getExtra());
+                            return false;
+                        }
+                        final WebView tempView = new WebView(view.getContext());
+                        tempView.setWebViewClient(new WebViewClient() {
+                            @Override
+                            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
+                                if (request != null) {
+                                    handleUri(request.getUrl());
+                                }
+                                v.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        try {
+                                            v.destroy();
+                                        } catch (Throwable ignored) {
+                                        }
+                                    }
+                                });
+                                return true;
+                            }
+
+                            @Override
+                            @SuppressWarnings("deprecation")
+                            public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                                safeHandleUrl(url);
+                                v.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        try {
+                                            v.destroy();
+                                        } catch (Throwable ignored) {
+                                        }
+                                    }
+                                });
+                                return true;
+                            }
+                        });
+                        WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                        transport.setWebView(tempView);
+                        resultMsg.sendToTarget();
+                        return true;
+                    } catch (Throwable t) {
+                        Log.e(TAG, "onCreateWindow error", t);
+                        return false;
+                    }
+                }
+            });
+
+            webView.loadUrl(APP_URL);
+        } catch (Throwable t) {
+            Log.e(TAG, "Startup crash caught", t);
+            showErrorScreen(t);
         }
+    }
 
-        webView = new WebView(this);
-        webView.setFitsSystemWindows(true);
-        setContentView(webView);
+    private void showErrorScreen(Throwable t) {
+        StringWriter sw = new StringWriter();
+        t.printStackTrace(new PrintWriter(sw));
+        ScrollView scroll = new ScrollView(this);
+        TextView tv = new TextView(this);
+        tv.setPadding(32, 64, 32, 32);
+        tv.setTextColor(Color.parseColor("#B91C1C"));
+        tv.setBackgroundColor(Color.WHITE);
+        tv.setTextSize(13f);
+        tv.setTextIsSelectable(true);
+        tv.setText("RField failed to start:\n\n" + sw.toString());
+        scroll.addView(tv);
+        setContentView(scroll);
+    }
 
-        WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
-        settings.setLoadWithOverviewMode(true);
-        settings.setUseWideViewPort(true);
-        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setSupportMultipleWindows(true);
-        settings.setJavaScriptCanOpenWindowsAutomatically(true);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return handleUri(request.getUrl());
-            }
-
-            @Override
-            @SuppressWarnings("deprecation")
-            public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return handleUri(Uri.parse(url));
-            }
-        });
-
-        // Handle target="_blank" links (e.g., Directions button) by opening externally
-        webView.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-                WebView tempView = new WebView(view.getContext());
-                tempView.setWebViewClient(new WebViewClient() {
-                    @Override
-                    public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
-                        handleUri(request.getUrl());
-                        v.destroy();
-                        return true;
-                    }
-
-                    @Override
-                    @SuppressWarnings("deprecation")
-                    public boolean shouldOverrideUrlLoading(WebView v, String url) {
-                        handleUri(Uri.parse(url));
-                        v.destroy();
-                        return true;
-                    }
-                });
-                WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
-                transport.setWebView(tempView);
-                resultMsg.sendToTarget();
-                return true;
-            }
-        });
-
-        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        webView.loadUrl(APP_URL);
+    private boolean safeHandleUrl(String url) {
+        if (url == null || url.isEmpty()) {
+            return false;
+        }
+        try {
+            return handleUri(Uri.parse(url));
+        } catch (Throwable t) {
+            Log.e(TAG, "Invalid URL: " + url, t);
+            return false;
+        }
     }
 
     private boolean handleUri(Uri uri) {
@@ -109,7 +175,7 @@ public class MainActivity extends Activity {
             return true;
         }
 
-        // Open Google Maps or other external schemes (mailto:, geo:, intent:, etc.)
+        // Open external schemes (mailto:, geo:, intent:, etc.)
         if (!"http".equals(scheme) && !"https".equals(scheme)) {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, uri));
@@ -146,7 +212,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (webView != null) {
-            webView.destroy();
+            try {
+                webView.destroy();
+            } catch (Throwable ignored) {
+            }
             webView = null;
         }
         super.onDestroy();
