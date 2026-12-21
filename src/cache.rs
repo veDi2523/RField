@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::models::Consumer;
 
 const CACHE_KEY: &str = "rfield_consumers_cache_v1";
+const DEVICE_ID_KEY: &str = "rfield_device_id_v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedDataset {
@@ -43,4 +44,26 @@ pub fn current_time_label() -> String {
     let hours = date.get_hours();
     let minutes = date.get_minutes();
     format!("{day:02}/{month:02} {hours:02}:{minutes:02}")
+}
+
+/// Returns a persistent short ID unique to this device/browser.
+pub fn get_or_create_device_id() -> String {
+    if let Some(storage) = local_storage() {
+        if let Ok(Some(existing)) = storage.get_item(DEVICE_ID_KEY) {
+            if !existing.trim().is_empty() {
+                return existing;
+            }
+        }
+        let rand = (js_sys::Math::random() * 16_777_215.0) as u32;
+        let id = format!("RF-{rand:06X}");
+        let _ = storage.set_item(DEVICE_ID_KEY, &id);
+        return id;
+    }
+    let rand = (js_sys::Math::random() * 16_777_215.0) as u32;
+    format!("RF-{rand:06X}")
+}
+
+pub fn device_label() -> String {
+    let now = current_time_label();
+    format!("Device ({now})")
 }

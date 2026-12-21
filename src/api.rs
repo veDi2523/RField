@@ -2,7 +2,7 @@ use gloo_net::http::Request;
 use serde::Deserialize;
 
 use crate::config::{SUPABASE_ANON_KEY, SUPABASE_URL};
-use crate::models::{Consumer, NewConsumer};
+use crate::models::{Consumer, NewConsumer, RedownloadRequest};
 
 const PAGE_SIZE: usize = 1000;
 
@@ -14,6 +14,13 @@ struct VersionRow {
 
 fn consumers_base_url() -> String {
     format!("{}/rest/v1/consumers", SUPABASE_URL.trim_end_matches('/'))
+}
+
+fn requests_base_url() -> String {
+    format!(
+        "{}/rest/v1/redownload_requests",
+        SUPABASE_URL.trim_end_matches('/')
+    )
 }
 
 /// Fetches a tiny 1-row version stamp (`max id` + `updated_at`) to avoid
@@ -135,6 +142,130 @@ pub async fn insert_consumers_chunk(rows: &[NewConsumer]) -> Result<(), String> 
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
         return Err(format!("Supabase POST failed (HTTP {status}): {body}"));
+    }
+
+    Ok(())
+}
+
+/// Submits a new pending re-download request from a technician's device.
+pub async fn submit_redownload_request(
+    device_id: &str,
+    device_label: &str,
+) -> Result<RedownloadRequest, String> {
+    let url = requests_base_url();
+    let payload = serde_json::json!({
+        "device_id": device_id,
+        "device_label": device_label,
+        "status": "pending",
+    })
+    .to_string();
+
+    let resp = Request::post(&url)
+        .header("apikey", SUPABASE_ANON_KEY)
+        .header("Authorization", &format!("Bearer {SUPABASE_ANON_KEY}"))
+        .header("Content-Type", "application/json")
+        .header("Prefer", "return=representation")
+        .body(payload)
+        .map_err(|e| format!("Failed to build request: {e}"))?
+        .send()
+        .await
+        .map_err(|e| format!("Network error sending request: {e}"))?;
+
+    if !resp.ok() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Failed to submit request (HTTP {status}): {body}"));
+    }
+
+    let rows: Vec<RedownloadRequest> = resp
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse request response: {e}"))?;
+
+    rows.into_iter()
+        .next()
+        .ok_or_else(|| "Server did not return created request.".to_string())
+}
+
+/// Fetches the most recent re-download request for a specific device.
+pub async fn fetch_device_latest_request(
+    device_id: &str,
+) -> Result<Option<RedownloadRequest>, String> {
+    let url = format!(
+        "{}?select=id,device_id,device_label,status,requested_at&device_id=eq.{device_id}&order=id.desc&limit=1",
+        requests_base_url()
+    );
+
+    let resp = Request::get(&url)
+        .header("apikey", SUPABASE_ANON_KEY)
+        .header("Authorization", &format!("Bearer {SUPABASE_ANON_KEY}"))
+        .send()
+        .await
+        .map_err(|e| format!("Network error checking request status: {e}"))?;
+
+    if !resp.ok() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Status check failed (HTTP {status}): {body}"));
+    }
+
+    let rows: Vec<RedownloadRequest> = resp
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse status response: {e}"))?;
+
+    Ok(rows.into_iter().next())
+}
+
+/// Fetches all pending re-download requests (shown on the admin `#/upload` page).
+pub async fn fetch_pending_requests() -> Result<Vec<RedownloadRequest>, String> {
+    let url = format!(
+        "{}?select=id,device_id,device_label,status,requested_at&status=eq.pending&order=id.desc",
+        requests_base_url()
+    );
+
+    let resp = Request::get(&url)
+        .header("apikey", SUPABASE_ANON_KEY)
+        .header("Authorization", &format!("Bearer {SUPABASE_ANON_KEY}"))
+        .send()
+        .await
+        .map_err(|e| format!("Network error loading requests: {e}"))?;
+
+    if !resp.ok() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Failed to load requests (HTTP {status}): {body}"));
+    }
+
+    resp.json()
+        .await
+        .map_err(|e| format!("Failed to parse requests: {e}"))
+}
+
+/// Updates a re-download request status (`approved`, `rejected`, or `used`).
+pub async fn update_request_status(id: i64, status: &str) -> Result<(), String> {
+    let url = format!("{}?id=eq.{id}", requests_base_url());
+    let payload = serde_json::json!({
+        "status": status,
+        "resolved_at": js_sys::Date::new_0().to_iso_string().as_string(),
+    })
+    .to_string();
+
+    let resp = Request::patch(&url)
+        .header("apikey", SUPABASE_ANON_KEY)
+        .header("Authorization", &format!("Bearer {SUPABASE_ANON_KEY}"))
+        .header("Content-Type", "application/json")
+        .header("Prefer", "return=minimal")
+        .body(payload)
+        .map_err(|e| format!("Failed to build update request: {e}"))?
+        .send()
+        .await
+        .map_err(|e| format!("Network error updating request: {e}"))?;
+
+    if !resp.ok() {
+        let status_code = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Failed to update request (HTTP {status_code}): {body}"));
     }
 
     Ok(())

@@ -6,8 +6,10 @@ use wasm_bindgen_futures::spawn_local;
 use web_sys::{DragEvent, HtmlInputElement};
 use yew::prelude::*;
 
-use crate::api::{delete_all_consumers, insert_consumers_chunk};
-use crate::models::{sub_division_key, valid_coords, NewConsumer};
+use crate::api::{
+    delete_all_consumers, fetch_pending_requests, insert_consumers_chunk, update_request_status,
+};
+use crate::models::{sub_division_key, valid_coords, NewConsumer, RedownloadRequest};
 use crate::parser::parse_file_bytes;
 
 const UPLOAD_CHUNK_SIZE: usize = 500;
@@ -35,6 +37,42 @@ pub fn upload_page(props: &UploadProps) -> Html {
     let progress_pct = use_state(|| 0u32);
     let progress_text = use_state(String::new);
     let status = use_state(|| StatusKind::Idle);
+    let pending_requests = use_state(Vec::<RedownloadRequest>::new);
+    let req_loading = use_state(|| false);
+    let req_error = use_state(|| Option::<String>::None);
+
+    let load_requests = {
+        let pending_requests = pending_requests.clone();
+        let req_loading = req_loading.clone();
+        let req_error = req_error.clone();
+        Callback::from(move |_| {
+            let pending_requests = pending_requests.clone();
+            let req_loading = req_loading.clone();
+            let req_error = req_error.clone();
+            req_loading.set(true);
+            spawn_local(async move {
+                match fetch_pending_requests().await {
+                    Ok(list) => {
+                        pending_requests.set(list);
+                        req_error.set(None);
+                    }
+                    Err(err) => {
+                        req_error.set(Some(err));
+                    }
+                }
+                req_loading.set(false);
+            });
+        })
+    };
+
+    // Load pending re-download requests when upload page opens
+    {
+        let load_requests = load_requests.clone();
+        use_effect_with((), move |_| {
+            load_requests.emit(());
+            || ()
+        });
+    }
 
     let process_file = {
         let parsed_rows = parsed_rows.clone();
@@ -367,6 +405,101 @@ pub fn upload_page(props: &UploadProps) -> Html {
                         }
                     } else {
                         html! {}
+                    }
+                }
+            </div>
+
+            <div class="upload-panel" style="margin-top: 24px;">
+                <div class="requests-header">
+                    <h2 class="requests-title">
+                        { format!("🔔 Re-download Requests ({})", pending_requests.len()) }
+                    </h2>
+                    <button
+                        type="button"
+                        class="refresh-btn"
+                        onclick={Callback::from(move |_| load_requests.emit(()))}
+                        disabled={*req_loading}
+                    >
+                        { if *req_loading { "⏳ Loading..." } else { "↻ Refresh" } }
+                    </button>
+                </div>
+
+                {
+                    if let Some(err) = (*req_error).as_ref() {
+                        html! { <div class="status-card error">{ format!("❌ {err}") }</div> }
+                    } else if pending_requests.is_empty() {
+                        html! { <div class="status-card">{ "No pending re-download requests." }</div> }
+                    } else {
+                        html! {
+                            <div class="requests-list">
+                                { for pending_requests.iter().map(|req| {
+                                    let req_id = req.id;
+                                    let label = req.device_label.clone().unwrap_or_default();
+                                    let requested_at = req.requested_at.clone().unwrap_or_default();
+
+                                    let on_approve = {
+                                        let pending_requests = pending_requests.clone();
+                                        let req_error = req_error.clone();
+                                        Callback::from(move |_| {
+                                            let pending_requests = pending_requests.clone();
+                                            let req_error = req_error.clone();
+                                            spawn_local(async move {
+                                                match update_request_status(req_id, "approved").await {
+                                                    Ok(()) => {
+                                                        let updated: Vec<_> = pending_requests
+                                                            .iter()
+                                                            .filter(|r| r.id != req_id)
+                                                            .cloned()
+                                                            .collect();
+                                                        pending_requests.set(updated);
+                                                    }
+                                                    Err(err) => req_error.set(Some(err)),
+                                                }
+                                            });
+                                        })
+                                    };
+
+                                    let on_reject = {
+                                        let pending_requests = pending_requests.clone();
+                                        let req_error = req_error.clone();
+                                        Callback::from(move |_| {
+                                            let pending_requests = pending_requests.clone();
+                                            let req_error = req_error.clone();
+                                            spawn_local(async move {
+                                                match update_request_status(req_id, "rejected").await {
+                                                    Ok(()) => {
+                                                        let updated: Vec<_> = pending_requests
+                                                            .iter()
+                                                            .filter(|r| r.id != req_id)
+                                                            .cloned()
+                                                            .collect();
+                                                        pending_requests.set(updated);
+                                                    }
+                                                    Err(err) => req_error.set(Some(err)),
+                                                }
+                                            });
+                                        })
+                                    };
+
+                                    html! {
+                                        <div key={req_id} class="request-row">
+                                            <div class="request-meta">
+                                                <span class="request-device">{ format!("📱 {}", req.device_id) }</span>
+                                                <span class="request-sub">{ format!("{label} • {requested_at}") }</span>
+                                            </div>
+                                            <div class="request-actions">
+                                                <button type="button" class="btn-approve" onclick={on_approve}>
+                                                    { "✅ Approve" }
+                                                </button>
+                                                <button type="button" class="btn-reject" onclick={on_reject}>
+                                                    { "❌ Reject" }
+                                                </button>
+                                            </div>
+                                        </div>
+                                    }
+                                }) }
+                            </div>
+                        }
                     }
                 }
             </div>

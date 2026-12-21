@@ -23,6 +23,9 @@ extern "C" {
     #[wasm_bindgen(js_namespace = ["window", "LeafletBridge"], js_name = focusMarker)]
     pub fn focus_marker(id: f64);
 
+    #[wasm_bindgen(js_namespace = ["window", "LeafletBridge"], js_name = centerOnUser)]
+    pub fn center_on_user() -> bool;
+
     #[wasm_bindgen(js_namespace = ["window", "LeafletBridge"], js_name = invalidateSize)]
     pub fn invalidate_size();
 }

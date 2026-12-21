@@ -25,6 +25,15 @@ pub struct NewConsumer {
     pub mi_long: Option<f64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct RedownloadRequest {
+    pub id: i64,
+    pub device_id: String,
+    pub device_label: Option<String>,
+    pub status: String,
+    pub requested_at: Option<String>,
+}
+
 /// Trims leading/trailing whitespace and collapses internal whitespace runs into a single space.
 pub fn normalize_whitespace(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")

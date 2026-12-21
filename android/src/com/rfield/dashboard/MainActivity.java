@@ -1,8 +1,10 @@
 package com.rfield.dashboard;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -11,6 +13,7 @@ import android.os.Message;
 import android.util.Log;
 import android.view.View;
 import android.view.Window;
+import android.webkit.GeolocationPermissions;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -49,6 +52,7 @@ public class MainActivity extends Activity {
             WebSettings settings = webView.getSettings();
             settings.setJavaScriptEnabled(true);
             settings.setDomStorageEnabled(true);
+            settings.setGeolocationEnabled(true);
             settings.setLoadWithOverviewMode(true);
             settings.setUseWideViewPort(true);
             settings.setCacheMode(WebSettings.LOAD_DEFAULT);
@@ -95,8 +99,15 @@ public class MainActivity extends Activity {
                 }
             });
 
-            // Handle target="_blank" links (e.g., Directions button) safely without synchronous destroy()
+            // Handle target="_blank" links (e.g., Directions button) and geolocation prompt safely
             webView.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                    if (callback != null) {
+                        callback.invoke(origin, true, false);
+                    }
+                }
+
                 @Override
                 public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
                     try {
@@ -151,10 +162,27 @@ public class MainActivity extends Activity {
                 }
             });
 
+            requestLocationPermissionIfNeeded();
             webView.loadUrl(APP_URL);
         } catch (Throwable t) {
             Log.e(TAG, "Startup crash caught", t);
             showErrorScreen(t);
+        }
+    }
+
+    private void requestLocationPermissionIfNeeded() {
+        try {
+            if (Build.VERSION.SDK_INT >= 23) {
+                boolean hasFine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                boolean hasCoarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                if (!hasFine && !hasCoarse) {
+                    requestPermissions(new String[]{
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    }, 1001);
+                }
+            }
+        } catch (Throwable ignored) {
         }
     }
 

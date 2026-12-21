@@ -20,6 +20,10 @@
             let markersById = new Map();
             let activeHighlight = null;
             let activeMarkerId = null;
+            let userMarker = null;
+            let userAccuracy = null;
+            let userLatLng = null;
+            let geoWatchId = null;
 
             function initMap(containerId) {
                 const el = document.getElementById(containerId);
@@ -38,9 +42,111 @@
                     keepBuffer: 1
                 }).addTo(map);
                 markerGroup = L.featureGroup().addTo(map);
+                startUserLocation();
+            }
+
+            function startUserLocation() {
+                if (!navigator.geolocation || !map) return;
+                try {
+                    geoWatchId = navigator.geolocation.watchPosition(
+                        (pos) => {
+                            if (!map || !pos || !pos.coords) return;
+                            const lat = pos.coords.latitude;
+                            const lng = pos.coords.longitude;
+                            const acc = pos.coords.accuracy || 0;
+                            userLatLng = [lat, lng];
+
+                            if (!userMarker) {
+                                const icon = L.divIcon({
+                                    className: 'user-location-wrapper',
+                                    html: '<div class="user-location-dot"></div>',
+                                    iconSize: [20, 20],
+                                    iconAnchor: [10, 10]
+                                });
+                                userMarker = L.marker(userLatLng, { icon: icon, zIndexOffset: 1000 })
+                                    .addTo(map)
+                                    .bindPopup('<b>📍 Your Location</b>');
+                            } else {
+                                userMarker.setLatLng(userLatLng);
+                            }
+
+                            if (acc > 0 && acc < 5000) {
+                                if (!userAccuracy) {
+                                    userAccuracy = L.circle(userLatLng, {
+                                        radius: acc,
+                                        color: '#10b981',
+                                        weight: 1,
+                                        fillColor: '#10b981',
+                                        fillOpacity: 0.12,
+                                        interactive: false
+                                    }).addTo(map);
+                                } else {
+                                    userAccuracy.setLatLng(userLatLng);
+                                    userAccuracy.setRadius(acc);
+                                }
+                            }
+                        },
+                        () => {
+                            // Silently ignore if location permission denied or unavailable
+                        },
+                        { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 }
+                    );
+                } catch (e) {
+                    // Ignore geolocation errors on restricted devices
+                }
+            }
+
+            function centerOnUser() {
+                if (!map) return false;
+                if (userLatLng) {
+                    map.setView(userLatLng, Math.max(map.getZoom(), 15), { animate: false });
+                    if (userMarker) userMarker.openPopup();
+                    return true;
+                }
+                if (navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                            if (!map || !pos || !pos.coords) return;
+                            userLatLng = [pos.coords.latitude, pos.coords.longitude];
+                            if (!userMarker) {
+                                const icon = L.divIcon({
+                                    className: 'user-location-wrapper',
+                                    html: '<div class="user-location-dot"></div>',
+                                    iconSize: [20, 20],
+                                    iconAnchor: [10, 10]
+                                });
+                                userMarker = L.marker(userLatLng, { icon: icon, zIndexOffset: 1000 })
+                                    .addTo(map)
+                                    .bindPopup('<b>📍 Your Location</b>');
+                            } else {
+                                userMarker.setLatLng(userLatLng);
+                            }
+                            map.setView(userLatLng, Math.max(map.getZoom(), 15), { animate: false });
+                            userMarker.openPopup();
+                        },
+                        () => {},
+                        { enableHighAccuracy: true, timeout: 10000 }
+                    );
+                }
+                return false;
             }
 
             function destroyMap() {
+                if (geoWatchId !== null && navigator.geolocation) {
+                    try {
+                        navigator.geolocation.clearWatch(geoWatchId);
+                    } catch (e) {}
+                    geoWatchId = null;
+                }
+                if (userMarker && map) {
+                    map.removeLayer(userMarker);
+                    userMarker = null;
+                }
+                if (userAccuracy && map) {
+                    map.removeLayer(userAccuracy);
+                    userAccuracy = null;
+                }
+                userLatLng = null;
                 if (activeHighlight && map) {
                     map.removeLayer(activeHighlight);
                     activeHighlight = null;
@@ -138,6 +244,7 @@
                 fitBounds,
                 clearActiveMarker,
                 focusMarker,
+                centerOnUser,
                 invalidateSize
             };
         })();

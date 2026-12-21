@@ -4,8 +4,13 @@ use wasm_bindgen_futures::spawn_local;
 use web_sys::{HtmlInputElement, HtmlSelectElement};
 use yew::prelude::*;
 
-use crate::api::{fetch_all_consumers, fetch_latest_version};
-use crate::cache::{current_time_label, load_cache, save_cache};
+use crate::api::{
+    fetch_all_consumers, fetch_device_latest_request, fetch_latest_version,
+    submit_redownload_request, update_request_status,
+};
+use crate::cache::{
+    current_time_label, device_label, get_or_create_device_id, load_cache, save_cache,
+};
 use crate::map;
 use crate::models::Consumer;
 
@@ -13,6 +18,13 @@ use crate::models::Consumer;
 pub struct DashboardProps {
     pub is_dark: bool,
     pub on_toggle_theme: Callback<()>,
+}
+
+#[derive(Clone, PartialEq)]
+enum RedownloadReqState {
+    Idle,
+    Pending(i64),
+    Rejected,
 }
 
 #[function_component(DashboardPage)]
@@ -26,6 +38,8 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
     let selected_subdiv = use_state(|| "all".to_string());
     let desktop_layout = use_state(|| true);
     let active_card_id = use_state(|| Option::<i64>::None);
+    let device_id = use_memo((), |_| get_or_create_device_id());
+    let req_state = use_state(|| RedownloadReqState::Idle);
 
     // Initialize Leaflet map once on mount and destroy on unmount
     use_effect_with((), |_| {
@@ -36,13 +50,15 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
     });
 
     // Helper: load from local cache first, then check 1-row version stamp on Supabase.
-    // Only downloads the full dataset when a new upload is detected or no cache exists.
+    // Also checks if the admin approved a pending manual re-download request for this device.
     {
         let consumers = consumers.clone();
         let loading = loading.clone();
         let syncing = syncing.clone();
         let sync_note = sync_note.clone();
         let error = error.clone();
+        let req_state = req_state.clone();
+        let dev_id = (*device_id).clone();
         use_effect_with((), move |_| {
             let cached = load_cache();
             let has_cache = if let Some(ref c) = cached {
@@ -56,6 +72,19 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
 
             spawn_local(async move {
                 syncing.set(true);
+
+                // 1. Check if this device has a pending/approved re-download request
+                let mut approved_req_id: Option<i64> = None;
+                if let Ok(Some(latest_req)) = fetch_device_latest_request(&dev_id).await {
+                    match latest_req.status.as_str() {
+                        "pending" => req_state.set(RedownloadReqState::Pending(latest_req.id)),
+                        "approved" => approved_req_id = Some(latest_req.id),
+                        "rejected" => req_state.set(RedownloadReqState::Rejected),
+                        _ => req_state.set(RedownloadReqState::Idle),
+                    }
+                }
+
+                // 2. Check 1-row server version stamp
                 match fetch_latest_version().await {
                     Ok(remote_version_opt) => {
                         let remote_version = remote_version_opt.unwrap_or_else(|| "empty".to_string());
@@ -64,7 +93,7 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
                             .map(|c| c.version == remote_version && !c.rows.is_empty())
                             .unwrap_or(false);
 
-                        if cache_matches {
+                        if cache_matches && approved_req_id.is_none() {
                             if let Some(c) = cached {
                                 sync_note.set(format!("Up to date • Saved {}", c.synced_at_label));
                             }
@@ -78,6 +107,10 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
                                     consumers.set(rows);
                                     sync_note.set(format!("Updated {now}"));
                                     error.set(None);
+                                    if let Some(rid) = approved_req_id {
+                                        let _ = update_request_status(rid, "used").await;
+                                        req_state.set(RedownloadReqState::Idle);
+                                    }
                                 }
                                 Err(err) => {
                                     if has_cache {
@@ -104,13 +137,15 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
         });
     }
 
-    // Manual force re-download handler
+    // Approval-gated manual re-download button
     let on_manual_refresh = {
         let consumers = consumers.clone();
         let loading = loading.clone();
         let syncing = syncing.clone();
         let sync_note = sync_note.clone();
         let error = error.clone();
+        let req_state = req_state.clone();
+        let dev_id = (*device_id).clone();
         Callback::from(move |_| {
             if *syncing {
                 return;
@@ -120,28 +155,72 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
             let syncing = syncing.clone();
             let sync_note = sync_note.clone();
             let error = error.clone();
-            syncing.set(true);
-            sync_note.set("Re-downloading list...".to_string());
-            spawn_local(async move {
-                let remote_version = fetch_latest_version()
-                    .await
-                    .ok()
-                    .flatten()
-                    .unwrap_or_else(|| "manual".to_string());
+            let req_state = req_state.clone();
+            let dev_id = dev_id.clone();
+            let current_state = (*req_state).clone();
 
-                match fetch_all_consumers().await {
-                    Ok(rows) => {
-                        save_cache(&remote_version, &rows);
-                        let now = current_time_label();
-                        consumers.set(rows);
-                        sync_note.set(format!("Re-downloaded {now}"));
-                        error.set(None);
+            syncing.set(true);
+            spawn_local(async move {
+                match current_state {
+                    RedownloadReqState::Pending(_) => {
+                        sync_note.set("Checking approval status...".to_string());
+                        match fetch_device_latest_request(&dev_id).await {
+                            Ok(Some(latest)) => match latest.status.as_str() {
+                                "approved" => {
+                                    sync_note.set("Approved! Re-downloading...".to_string());
+                                    let remote_version = fetch_latest_version()
+                                        .await
+                                        .ok()
+                                        .flatten()
+                                        .unwrap_or_else(|| "manual".to_string());
+                                    match fetch_all_consumers().await {
+                                        Ok(rows) => {
+                                            save_cache(&remote_version, &rows);
+                                            let now = current_time_label();
+                                            consumers.set(rows);
+                                            sync_note.set(format!("Re-downloaded {now}"));
+                                            error.set(None);
+                                            let _ = update_request_status(latest.id, "used").await;
+                                            req_state.set(RedownloadReqState::Idle);
+                                        }
+                                        Err(err) => {
+                                            if consumers.is_empty() {
+                                                error.set(Some(err));
+                                            } else {
+                                                sync_note.set("Download failed • Try again".to_string());
+                                            }
+                                        }
+                                    }
+                                }
+                                "rejected" => {
+                                    req_state.set(RedownloadReqState::Rejected);
+                                    sync_note.set("Request rejected by admin".to_string());
+                                }
+                                _ => {
+                                    req_state.set(RedownloadReqState::Pending(latest.id));
+                                    sync_note.set("Waiting for admin approval...".to_string());
+                                }
+                            },
+                            Ok(None) => {
+                                req_state.set(RedownloadReqState::Idle);
+                                sync_note.set("No active request found".to_string());
+                            }
+                            Err(_) => {
+                                sync_note.set("Offline • Cannot check approval".to_string());
+                            }
+                        }
                     }
-                    Err(err) => {
-                        if consumers.is_empty() {
-                            error.set(Some(err));
-                        } else {
-                            sync_note.set("Download failed • Keeping saved copy".to_string());
+                    RedownloadReqState::Idle | RedownloadReqState::Rejected => {
+                        sync_note.set("Sending re-download request...".to_string());
+                        let label = device_label();
+                        match submit_redownload_request(&dev_id, &label).await {
+                            Ok(created) => {
+                                req_state.set(RedownloadReqState::Pending(created.id));
+                                sync_note.set(format!("Requested ({dev_id}) • Awaiting approval"));
+                            }
+                            Err(_) => {
+                                sync_note.set("Could not send request (offline?)".to_string());
+                            }
                         }
                     }
                 }
@@ -150,6 +229,10 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
             });
         })
     };
+
+    let on_locate_me = Callback::from(|_| {
+        map::center_on_user();
+    });
 
     // Build deduplicated, trimmed sub-division dropdown options (case-insensitive dedup)
     let sub_divisions: Vec<(String, String)> = {
@@ -316,9 +399,27 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
                             class="refresh-btn"
                             onclick={on_manual_refresh}
                             disabled={*syncing}
-                            title="Force re-download latest data from server"
+                            title="Request permission from admin to re-download data"
                         >
-                            { if *syncing { "⏳ Syncing..." } else { "↻ Re-download" } }
+                            {
+                                if *syncing {
+                                    "⏳ Working...".to_string()
+                                } else {
+                                    match &*req_state {
+                                        RedownloadReqState::Idle => "↻ Request Re-download".to_string(),
+                                        RedownloadReqState::Pending(_) => "⏳ Check Approval".to_string(),
+                                        RedownloadReqState::Rejected => "↻ Re-request Download".to_string(),
+                                    }
+                                }
+                            }
+                        </button>
+                        <button
+                            type="button"
+                            class="btn-locate"
+                            onclick={on_locate_me}
+                            title="Center map on your current location"
+                        >
+                            { "📍 My Location" }
                         </button>
                     </div>
 
