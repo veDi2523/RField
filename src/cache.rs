@@ -4,6 +4,7 @@ use crate::models::Consumer;
 
 const CACHE_KEY: &str = "rfield_consumers_cache_v1";
 const DEVICE_ID_KEY: &str = "rfield_device_id_v1";
+const TECH_NAME_KEY: &str = "rfield_tech_name_v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedDataset {
@@ -64,6 +65,30 @@ pub fn get_or_create_device_id() -> String {
 }
 
 pub fn device_label() -> String {
+    if let Some(name) = get_tech_name() {
+        return name;
+    }
     let now = current_time_label();
     format!("Device ({now})")
+}
+
+pub fn get_tech_name() -> Option<String> {
+    let storage = local_storage()?;
+    let name = storage.get_item(TECH_NAME_KEY).ok().flatten()?;
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+pub fn save_tech_name(name: &str) {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    if let Some(storage) = local_storage() {
+        let _ = storage.set_item(TECH_NAME_KEY, trimmed);
+    }
 }

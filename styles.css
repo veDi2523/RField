@@ -487,6 +487,60 @@ select option {
     border: 1px solid rgba(255,255,255,0.1);
 }
 
+/* First-time Technician Name Prompt Modal */
+.name-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.name-modal-card {
+    width: 100%;
+    max-width: 380px;
+    background: var(--dropdown-bg);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+    border-radius: 20px;
+    padding: 28px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.name-modal-title {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: var(--text-main);
+}
+
+.name-modal-sub {
+    margin: 0;
+    font-size: 0.86rem;
+    color: var(--text-muted);
+    line-height: 1.45;
+}
+
+.name-modal-input {
+    width: 100%;
+    min-width: 0;
+    padding: 12px 14px;
+    font-size: 0.95rem;
+}
+
+.name-modal-btn {
+    width: 100%;
+    padding: 12px;
+    font-size: 0.95rem;
+}
+
 /* Crisp non-cluttering meter number labels above map dots */
 .meter-label-wrapper {
     background: transparent;

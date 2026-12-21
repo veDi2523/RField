@@ -9,7 +9,8 @@ use crate::api::{
     submit_redownload_request, update_request_status,
 };
 use crate::cache::{
-    current_time_label, device_label, get_or_create_device_id, load_cache, save_cache,
+    current_time_label, device_label, get_or_create_device_id, get_tech_name, load_cache,
+    save_cache, save_tech_name,
 };
 use crate::map;
 use crate::models::Consumer;
@@ -40,6 +41,8 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
     let active_card_id = use_state(|| Option::<i64>::None);
     let device_id = use_memo((), |_| get_or_create_device_id());
     let req_state = use_state(|| RedownloadReqState::Idle);
+    let tech_name = use_state(get_tech_name);
+    let name_draft = use_state(String::new);
 
     // Initialize Leaflet map once on mount and destroy on unmount
     use_effect_with((), |_| {
@@ -234,6 +237,28 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
         map::center_on_user();
     });
 
+    let on_name_input = {
+        let name_draft = name_draft.clone();
+        Callback::from(move |e: InputEvent| {
+            if let Some(input) = e.target_dyn_into::<HtmlInputElement>() {
+                name_draft.set(input.value());
+            }
+        })
+    };
+
+    let on_save_name = {
+        let tech_name = tech_name.clone();
+        let name_draft = name_draft.clone();
+        Callback::from(move |e: SubmitEvent| {
+            e.prevent_default();
+            let trimmed = name_draft.trim().to_string();
+            if !trimmed.is_empty() {
+                save_tech_name(&trimmed);
+                tech_name.set(Some(trimmed));
+            }
+        })
+    };
+
     // Build deduplicated, trimmed sub-division dropdown options (case-insensitive dedup)
     let sub_divisions: Vec<(String, String)> = {
         let mut by_key: BTreeMap<String, String> = BTreeMap::new();
@@ -342,6 +367,35 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
 
     html! {
         <div class="container">
+            {
+                if tech_name.is_none() {
+                    let can_submit = !name_draft.trim().is_empty();
+                    html! {
+                        <div class="name-modal-backdrop">
+                            <form class="name-modal-card" onsubmit={on_save_name}>
+                                <h2 class="name-modal-title">{ "👋 Welcome to O&M Field Visit" }</h2>
+                                <p class="name-modal-sub">
+                                    { "Enter your name once so your admin can easily identify your device when approving requests." }
+                                </p>
+                                <input
+                                    type="text"
+                                    class="search-bar name-modal-input"
+                                    placeholder="Your full name (e.g. Rahul Das)"
+                                    value={(*name_draft).clone()}
+                                    oninput={on_name_input}
+                                    autofocus=true
+                                    required=true
+                                />
+                                <button type="submit" class="publish-btn name-modal-btn" disabled={!can_submit}>
+                                    { "Continue" }
+                                </button>
+                            </form>
+                        </div>
+                    }
+                } else {
+                    html! {}
+                }
+            }
             <header>
                 <h1>{ "O&M Field Visit" }</h1>
                 <div class="controls">

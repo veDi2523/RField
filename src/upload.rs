@@ -484,8 +484,16 @@ pub fn upload_page(props: &UploadProps) -> Html {
                                     html! {
                                         <div key={req_id} class="request-row">
                                             <div class="request-meta">
-                                                <span class="request-device">{ format!("📱 {}", req.device_id) }</span>
-                                                <span class="request-sub">{ format!("{label} • {requested_at}") }</span>
+                                                <span class="request-device">
+                                                    {
+                                                        if label.is_empty() {
+                                                            format!("📱 {}", req.device_id)
+                                                        } else {
+                                                            format!("👤 {label} ({})", req.device_id)
+                                                        }
+                                                    }
+                                                </span>
+                                                <span class="request-sub">{ requested_at }</span>
                                             </div>
                                             <div class="request-actions">
                                                 <button type="button" class="btn-approve" onclick={on_approve}>
