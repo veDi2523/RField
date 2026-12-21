@@ -3,9 +3,9 @@
 Lightweight Rust (WebAssembly) + Yew + Supabase web app and minimal Android WebView APK for field visit technicians.
 
 ## Links
-- **Technician Dashboard:** https://venusbaruah.github.io/RField/#/
+- **Technician Dashboard:** https://veDi2523.github.io/RField/#/
 - **Daily Excel Upload:** https://veDi2523.github.io/RField/#/upload
-- **Android APK Releases:** https://github.com/VenusBaruah/RField/releases
+- **Android APK Releases:** https://github.com/veDi2523/RField/releases
 
 ## Features
 - **Offline Caching:** Automatically checks a 1-row version stamp on Supabase and downloads full data only when a new Excel/CSV is uploaded.
