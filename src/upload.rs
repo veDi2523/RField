@@ -479,7 +479,7 @@ pub fn upload_page(props: &UploadProps) -> Html {
                     <h2 class="requests-title">{ "📝 Google Form Link" }</h2>
                 </div>
                 <p class="dropzone-sub">
-                    { "Paste the full docs.google.com/forms/.../viewform link so it stays embedded inside the app." }
+                    { "Opens directly in the phone's browser so Google Sign-In and photo uploads work smoothly." }
                 </p>
                 <form class="form-link-row" onsubmit={on_save_form_url}>
                     <input

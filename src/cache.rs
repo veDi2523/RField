@@ -8,7 +8,7 @@ const TECH_NAME_KEY: &str = "rfield_tech_name_v1";
 const ADMIN_UNLOCK_KEY: &str = "rfield_admin_unlocked_v1";
 const GOOGLE_FORM_URL_KEY: &str = "rfield_google_form_url_v1";
 
-pub const DEFAULT_GOOGLE_FORM_URL: &str = "https://docs.google.com/forms/d/e/1FAIpQLSepTB80gz0DPPAjt-bgWG590k2lWKdSZcY0_BPvbGGMUpVTAw/viewform?embedded=true";
+pub const DEFAULT_GOOGLE_FORM_URL: &str = "https://forms.gle/1xckHw6oynTfQEHd9";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedDataset {

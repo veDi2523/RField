@@ -5,12 +5,13 @@ use web_sys::{HtmlInputElement, HtmlSelectElement};
 use yew::prelude::*;
 
 use crate::api::{
-    expire_stale_requests, fetch_all_consumers, fetch_device_latest_request,
+    expire_stale_requests, fetch_all_consumers, fetch_device_latest_request, fetch_google_form_url,
     fetch_latest_version, fetch_pending_requests, submit_redownload_request, update_request_status,
 };
 use crate::cache::{
-    current_time_label, device_label, get_or_create_device_id, get_tech_name,
-    is_admin_unlocked, load_cache, save_cache, save_tech_name, set_admin_unlocked,
+    current_time_label, device_label, get_cached_form_url, get_or_create_device_id, get_tech_name,
+    is_admin_unlocked, load_cache, save_cache, save_cached_form_url, save_tech_name,
+    set_admin_unlocked,
 };
 
 const ADMIN_UNLOCK_CODE: &str = "8638710946VENUS";
@@ -47,6 +48,7 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
     let name_draft = use_state(String::new);
     let admin_unlocked = use_state(is_admin_unlocked);
     let admin_pending_count = use_state(|| 0usize);
+    let google_form_url = use_state(get_cached_form_url);
 
     // Initialize Leaflet map once on mount and destroy on unmount
     use_effect_with((), |_| {
@@ -55,6 +57,20 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
             map::destroy_map();
         }
     });
+
+    // Refresh Google Form link from Supabase (falls back to cached/default URL offline)
+    {
+        let google_form_url = google_form_url.clone();
+        use_effect_with((), move |_| {
+            spawn_local(async move {
+                if let Ok(Some(url)) = fetch_google_form_url().await {
+                    save_cached_form_url(&url);
+                    google_form_url.set(url);
+                }
+            });
+            || ()
+        });
+    }
 
     // Helper: load from local cache first, then check 1-row version stamp on Supabase.
     // Also checks if the admin approved a pending manual re-download request for this device.
@@ -538,9 +554,11 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
                                 { "📍 My Location" }
                             </button>
                             <a
-                                href="#/form"
+                                href={(*google_form_url).clone()}
+                                target="_blank"
+                                rel="noopener noreferrer"
                                 class="btn-form"
-                                title="Open Field Visit Form"
+                                title="Open Google Form in browser (supports photo uploads)"
                             >
                                 { "📝 Form" }
                             </a>
