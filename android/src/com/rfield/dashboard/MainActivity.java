@@ -35,8 +35,8 @@ import java.io.StringWriter;
 
 public class MainActivity extends Activity {
     private static final String TAG = "RField";
-    private static final String APP_URL = "https://veDi2523.github.io/RField/#/";
-    private static final String APP_HOST = "veDi2523.github.io";
+    private static final String APP_URL = "https://vedi2523.github.io/RField/#/";
+    private static final String APP_HOST = "vedi2523.github.io";
 
     private WebView webView;
     private GeolocationPermissions.Callback pendingGeoCallback;
@@ -324,7 +324,7 @@ public class MainActivity extends Activity {
         }
 
         // Keep our GitHub Pages app inside the WebView
-        if (APP_HOST.equals(host)) {
+        if (APP_HOST.equalsIgnoreCase(host)) {
             return false;
         }
 
