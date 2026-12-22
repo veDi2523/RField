@@ -2,6 +2,7 @@ mod api;
 mod cache;
 mod config;
 mod dashboard;
+mod form;
 mod map;
 mod models;
 mod parser;
@@ -12,11 +13,13 @@ use wasm_bindgen::JsCast;
 use yew::prelude::*;
 
 use crate::dashboard::DashboardPage;
+use crate::form::FormPage;
 use crate::upload::UploadPage;
 
 #[derive(Clone, PartialEq)]
 enum Route {
     Dashboard,
+    Form,
     Upload,
 }
 
@@ -27,6 +30,8 @@ fn current_route() -> Route {
     let trimmed = hash.trim_end_matches('/');
     if trimmed == "#/upload" {
         Route::Upload
+    } else if trimmed == "#/form" {
+        Route::Form
     } else {
         Route::Dashboard
     }
@@ -95,6 +100,9 @@ fn app() -> Html {
                 match *route {
                     Route::Dashboard => html! {
                         <DashboardPage is_dark={*is_dark} on_toggle_theme={on_toggle_theme} />
+                    },
+                    Route::Form => html! {
+                        <FormPage is_dark={*is_dark} on_toggle_theme={on_toggle_theme} />
                     },
                     Route::Upload => html! {
                         <UploadPage is_dark={*is_dark} on_toggle_theme={on_toggle_theme} />
