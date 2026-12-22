@@ -538,9 +538,9 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
                                         "⏳ Working...".to_string()
                                     } else {
                                         match &*req_state {
-                                            RedownloadReqState::Idle => "↻ Request Re-download".to_string(),
-                                            RedownloadReqState::Pending(_) => "⏳ Check Approval".to_string(),
-                                            RedownloadReqState::Rejected => "↻ Re-request Download".to_string(),
+                                            RedownloadReqState::Idle => "↻ Redownload".to_string(),
+                                            RedownloadReqState::Pending(_) => "⏳ Check".to_string(),
+                                            RedownloadReqState::Rejected => "↻ Re-request".to_string(),
                                         }
                                     }
                                 }

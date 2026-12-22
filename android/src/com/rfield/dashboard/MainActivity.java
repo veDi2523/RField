@@ -178,6 +178,8 @@ public class MainActivity extends Activity {
 
             webView.addJavascriptInterface(new AndroidLocationBridge(), "AndroidLocation");
             requestLocationPermissionIfNeeded();
+            // Clear stale HTTP asset cache (keeps localStorage/offline consumer data intact)
+            webView.clearCache(true);
             webView.loadUrl(APP_URL);
         } catch (Throwable t) {
             Log.e(TAG, "Startup crash caught", t);

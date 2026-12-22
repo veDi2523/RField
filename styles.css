@@ -333,9 +333,12 @@ select option {
         font-size: 0.78rem;
         line-height: 1.25rem;
     }
-    .refresh-btn, .btn-locate {
-        padding: 10px 10px;
-        font-size: 0.8rem;
+    .refresh-btn, .btn-locate, .btn-form {
+        padding: 10px 6px;
+        font-size: 0.74rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 }
 
@@ -349,12 +352,16 @@ select option {
     -webkit-backdrop-filter: blur(20px);
     border: 1px solid var(--glass-border);
     color: var(--primary);
-    padding: 12px 18px;
+    padding: 12px 10px;
     border-radius: 14px;
-    font-size: 0.86rem;
+    font-size: 0.82rem;
     font-weight: 700;
     cursor: pointer;
     box-shadow: 0 8px 24px -10px var(--glass-shadow);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
 }
 
 .refresh-btn:hover:not(:disabled) {
