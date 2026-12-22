@@ -7,8 +7,10 @@ use web_sys::{DragEvent, HtmlInputElement};
 use yew::prelude::*;
 
 use crate::api::{
-    delete_all_consumers, fetch_pending_requests, insert_consumers_chunk, update_request_status,
+    delete_all_consumers, fetch_google_form_url, fetch_pending_requests, insert_consumers_chunk,
+    save_google_form_url, update_request_status,
 };
+use crate::cache::{get_cached_form_url, save_cached_form_url};
 use crate::models::{sub_division_key, valid_coords, NewConsumer, RedownloadRequest};
 use crate::parser::parse_file_bytes;
 
@@ -40,6 +42,69 @@ pub fn upload_page(props: &UploadProps) -> Html {
     let pending_requests = use_state(Vec::<RedownloadRequest>::new);
     let req_loading = use_state(|| false);
     let req_error = use_state(|| Option::<String>::None);
+    let form_url_input = use_state(get_cached_form_url);
+    let form_saving = use_state(|| false);
+    let form_status = use_state(|| StatusKind::Idle);
+
+    // Load current Google Form URL from Supabase when admin panel opens
+    {
+        let form_url_input = form_url_input.clone();
+        use_effect_with((), move |_| {
+            spawn_local(async move {
+                if let Ok(Some(url)) = fetch_google_form_url().await {
+                    save_cached_form_url(&url);
+                    form_url_input.set(url);
+                }
+            });
+            || ()
+        });
+    }
+
+    let on_form_url_input = {
+        let form_url_input = form_url_input.clone();
+        Callback::from(move |e: InputEvent| {
+            if let Some(input) = e.target_dyn_into::<HtmlInputElement>() {
+                form_url_input.set(input.value());
+            }
+        })
+    };
+
+    let on_save_form_url = {
+        let form_url_input = form_url_input.clone();
+        let form_saving = form_saving.clone();
+        let form_status = form_status.clone();
+        Callback::from(move |e: SubmitEvent| {
+            e.prevent_default();
+            let trimmed = form_url_input.trim().to_string();
+            if trimmed.is_empty() || (!trimmed.starts_with("http://") && !trimmed.starts_with("https://")) {
+                form_status.set(StatusKind::Error(
+                    "Please enter a valid URL starting with https:// or http://".to_string(),
+                ));
+                return;
+            }
+            if *form_saving {
+                return;
+            }
+            form_saving.set(true);
+            form_status.set(StatusKind::Info("Saving link...".to_string()));
+            let form_saving = form_saving.clone();
+            let form_status = form_status.clone();
+            spawn_local(async move {
+                match save_google_form_url(&trimmed).await {
+                    Ok(()) => {
+                        save_cached_form_url(&trimmed);
+                        form_status.set(StatusKind::Success(
+                            "Google Form link updated for all technicians.".to_string(),
+                        ));
+                    }
+                    Err(err) => {
+                        form_status.set(StatusKind::Error(err));
+                    }
+                }
+                form_saving.set(false);
+            });
+        })
+    };
 
     let load_requests = {
         let pending_requests = pending_requests.clone();
@@ -405,6 +470,34 @@ pub fn upload_page(props: &UploadProps) -> Html {
                         }
                     } else {
                         html! {}
+                    }
+                }
+            </div>
+
+            <div class="upload-panel" style="margin-top: 24px;">
+                <div class="requests-header">
+                    <h2 class="requests-title">{ "📝 Google Form Link" }</h2>
+                </div>
+                <form class="form-link-row" onsubmit={on_save_form_url}>
+                    <input
+                        type="url"
+                        class="search-bar form-link-input"
+                        placeholder="https://forms.gle/..."
+                        value={(*form_url_input).clone()}
+                        oninput={on_form_url_input}
+                        disabled={*form_saving}
+                        required=true
+                    />
+                    <button type="submit" class="publish-btn" disabled={*form_saving}>
+                        { if *form_saving { "Saving..." } else { "💾 Save Link" } }
+                    </button>
+                </form>
+                {
+                    match &*form_status {
+                        StatusKind::Idle => html! {},
+                        StatusKind::Info(msg) => html! { <div class="status-card">{ msg }</div> },
+                        StatusKind::Success(msg) => html! { <div class="status-card success">{ format!("✅ {msg}") }</div> },
+                        StatusKind::Error(msg) => html! { <div class="status-card error">{ format!("❌ {msg}") }</div> },
                     }
                 }
             </div>

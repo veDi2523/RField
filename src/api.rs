@@ -23,6 +23,10 @@ fn requests_base_url() -> String {
     )
 }
 
+fn settings_base_url() -> String {
+    format!("{}/rest/v1/app_settings", SUPABASE_URL.trim_end_matches('/'))
+}
+
 /// Fetches a tiny 1-row version stamp (`max id` + `updated_at`) to avoid
 /// re-downloading the entire dataset when nothing new has been uploaded.
 pub async fn fetch_latest_version() -> Result<Option<String>, String> {
@@ -310,6 +314,77 @@ pub async fn update_request_status(id: i64, status: &str) -> Result<(), String> 
         let status_code = resp.status();
         let body = resp.text().await.unwrap_or_default();
         return Err(format!("Failed to update request (HTTP {status_code}): {body}"));
+    }
+
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+struct SettingRow {
+    value: String,
+}
+
+/// Fetches the configured Google Form URL from `app_settings`.
+pub async fn fetch_google_form_url() -> Result<Option<String>, String> {
+    let url = format!(
+        "{}?select=value&key=eq.google_form_url&limit=1",
+        settings_base_url()
+    );
+
+    let resp = Request::get(&url)
+        .header("apikey", SUPABASE_ANON_KEY)
+        .header("Authorization", &format!("Bearer {SUPABASE_ANON_KEY}"))
+        .send()
+        .await
+        .map_err(|e| format!("Network error fetching form link: {e}"))?;
+
+    if !resp.ok() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Failed to fetch form link (HTTP {status}): {body}"));
+    }
+
+    let rows: Vec<SettingRow> = resp
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse form link: {e}"))?;
+
+    Ok(rows
+        .into_iter()
+        .next()
+        .map(|r| r.value.trim().to_string())
+        .filter(|v| !v.is_empty()))
+}
+
+/// Saves/updates the Google Form URL in `app_settings` (upsert).
+pub async fn save_google_form_url(new_url: &str) -> Result<(), String> {
+    let url = format!("{}?on_conflict=key", settings_base_url());
+    let now_iso = js_sys::Date::new_0()
+        .to_iso_string()
+        .as_string()
+        .unwrap_or_default();
+    let payload = serde_json::json!({
+        "key": "google_form_url",
+        "value": new_url.trim(),
+        "updated_at": now_iso,
+    })
+    .to_string();
+
+    let resp = Request::post(&url)
+        .header("apikey", SUPABASE_ANON_KEY)
+        .header("Authorization", &format!("Bearer {SUPABASE_ANON_KEY}"))
+        .header("Content-Type", "application/json")
+        .header("Prefer", "resolution=merge-duplicates,return=minimal")
+        .body(payload)
+        .map_err(|e| format!("Failed to build save form request: {e}"))?
+        .send()
+        .await
+        .map_err(|e| format!("Network error saving form link: {e}"))?;
+
+    if !resp.ok() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Failed to save form link (HTTP {status}): {body}"));
     }
 
     Ok(())

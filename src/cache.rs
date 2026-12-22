@@ -6,6 +6,9 @@ const CACHE_KEY: &str = "rfield_consumers_cache_v1";
 const DEVICE_ID_KEY: &str = "rfield_device_id_v1";
 const TECH_NAME_KEY: &str = "rfield_tech_name_v1";
 const ADMIN_UNLOCK_KEY: &str = "rfield_admin_unlocked_v1";
+const GOOGLE_FORM_URL_KEY: &str = "rfield_google_form_url_v1";
+
+pub const DEFAULT_GOOGLE_FORM_URL: &str = "https://forms.gle/1xckHw6oynTfQEHd9";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedDataset {
@@ -104,5 +107,22 @@ pub fn is_admin_unlocked() -> bool {
 pub fn set_admin_unlocked() {
     if let Some(storage) = local_storage() {
         let _ = storage.set_item(ADMIN_UNLOCK_KEY, "true");
+    }
+}
+
+pub fn get_cached_form_url() -> String {
+    local_storage()
+        .and_then(|s| s.get_item(GOOGLE_FORM_URL_KEY).ok().flatten())
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_GOOGLE_FORM_URL.to_string())
+}
+
+pub fn save_cached_form_url(url: &str) {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    if let Some(storage) = local_storage() {
+        let _ = storage.set_item(GOOGLE_FORM_URL_KEY, trimmed);
     }
 }
