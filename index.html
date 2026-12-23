@@ -20,6 +20,7 @@
             let markersById = new Map();
             let activeHighlight = null;
             let activeMarkerId = null;
+            let onMarkerClickCb = null;
             let labelLayer = null;
             let labelRefreshTimer = null;
             let userMarker = null;
@@ -31,7 +32,7 @@
                 const el = document.getElementById(containerId);
                 if (!el) return;
                 destroyMap();
-                canvasRenderer = L.canvas({ padding: 0.5 });
+                canvasRenderer = L.canvas({ padding: 0.5, tolerance: 12 });
                 map = L.map(containerId, {
                     preferCanvas: true,
                     fadeAnimation: false,
@@ -311,17 +312,37 @@
                     .replace(/"/g, '&quot;');
             }
 
+            function setOnMarkerClick(cb) {
+                onMarkerClickCb = cb || null;
+            }
+
+            function scrollToCard(id) {
+                setTimeout(() => {
+                    const el = document.getElementById('meter-card-' + id);
+                    if (el) {
+                        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                }, 80);
+            }
+
             function addMarker(id, lat, lng, meterNo, consumerName) {
                 if (!map || !markerGroup) return;
                 const popupHtml = '<b>⚡ Meter:</b> ' + escapeHtml(meterNo) + '<br><b>👤 Name:</b> ' + escapeHtml(consumerName);
                 const circle = L.circleMarker([lat, lng], {
                     renderer: canvasRenderer,
-                    radius: 9,
+                    radius: 11,
                     color: '#ffffff',
                     weight: 2.5,
                     fillColor: '#6366f1',
                     fillOpacity: 0.92
                 }).bindPopup(popupHtml);
+                circle.on('click', function () {
+                    focusMarker(id);
+                    if (typeof onMarkerClickCb === 'function') {
+                        onMarkerClickCb(id);
+                    }
+                    scrollToCard(id);
+                });
                 markerGroup.addLayer(circle);
                 markersById.set(id, { lat, lng, meterNo: String(meterNo || ''), popupHtml });
             }
@@ -380,6 +401,7 @@
                 fitBounds,
                 clearActiveMarker,
                 focusMarker,
+                setOnMarkerClick,
                 centerOnUser,
                 startUserLocation,
                 invalidateSize

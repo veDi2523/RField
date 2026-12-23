@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{HtmlInputElement, HtmlSelectElement};
 use yew::prelude::*;
@@ -50,13 +52,23 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
     let admin_pending_count = use_state(|| 0usize);
     let google_form_url = use_state(get_cached_form_url);
 
-    // Initialize Leaflet map once on mount and destroy on unmount
-    use_effect_with((), |_| {
-        map::init_map("overviewMap");
-        move || {
-            map::destroy_map();
-        }
-    });
+    // Initialize Leaflet map once on mount, wire dot-click -> card expand, and destroy on unmount
+    {
+        let active_card_id = active_card_id.clone();
+        use_effect_with((), move |_| {
+            map::init_map("overviewMap");
+            let active_card_id = active_card_id.clone();
+            let cb = Closure::<dyn Fn(f64)>::new(move |id: f64| {
+                active_card_id.set(Some(id as i64));
+            });
+            map::set_on_marker_click(cb.as_ref());
+            move || {
+                map::set_on_marker_click(&JsValue::NULL);
+                map::destroy_map();
+                drop(cb);
+            }
+        });
+    }
 
     // Refresh Google Form link from Supabase (falls back to cached/default URL offline)
     {
@@ -612,7 +624,7 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
                                 };
 
                                 html! {
-                                    <div key={card_id} class={card_class} style={format!("order: {idx};")}>
+                                    <div key={card_id} id={format!("meter-card-{card_id}")} class={card_class} style={format!("order: {idx};")}>
                                         <div class="dynamic-index">{ format!("#{}", idx + 1) }</div>
 
                                         <div class="card-header" onclick={on_header_click}>
