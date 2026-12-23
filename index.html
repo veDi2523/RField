@@ -316,18 +316,50 @@
                 onMarkerClickCb = cb || null;
             }
 
+            function openCard(id) {
+                if (typeof onMarkerClickCb === 'function') {
+                    onMarkerClickCb(id);
+                }
+                scrollToCard(id);
+            }
+
             function scrollToCard(id) {
-                setTimeout(() => {
+                const tryScroll = (attempt) => {
                     const el = document.getElementById('meter-card-' + id);
-                    if (el) {
-                        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    if (!el) {
+                        if (attempt < 8) {
+                            setTimeout(() => tryScroll(attempt + 1), 80);
+                        }
+                        return;
                     }
-                }, 80);
+                    const isMobile = window.innerWidth <= 992;
+                    let offset = 150;
+                    if (isMobile) {
+                        const mapCol = document.querySelector('.map-column');
+                        const kpi = document.querySelector('.kpi-container.sticky-controls');
+                        offset = (mapCol ? mapCol.getBoundingClientRect().height : 320)
+                               + (kpi ? kpi.getBoundingClientRect().height : 120)
+                               + 10;
+                    } else {
+                        const kpi = document.querySelector('.kpi-container.sticky-controls');
+                        offset = (kpi ? kpi.getBoundingClientRect().height : 130) + 24;
+                    }
+                    const rect = el.getBoundingClientRect();
+                    const currentY = window.pageYOffset || document.documentElement.scrollTop || 0;
+                    const targetY = Math.max(0, currentY + rect.top - offset);
+                    window.scrollTo({ top: targetY, behavior: 'smooth' });
+                };
+                setTimeout(() => tryScroll(0), 120);
             }
 
             function addMarker(id, lat, lng, meterNo, consumerName) {
                 if (!map || !markerGroup) return;
-                const popupHtml = '<b>⚡ Meter:</b> ' + escapeHtml(meterNo) + '<br><b>👤 Name:</b> ' + escapeHtml(consumerName);
+                const safeId = Number(id);
+                const popupHtml =
+                    '<b>⚡ Meter:</b> ' + escapeHtml(meterNo) +
+                    '<br><b>👤 Name:</b> ' + escapeHtml(consumerName) +
+                    '<br><button type="button" onclick="window.LeafletBridge.openCard(' + safeId + ')" ' +
+                    'style="margin-top:6px;padding:4px 10px;border:none;border-radius:8px;background:#6366f1;color:#fff;font-weight:700;font-size:12px;cursor:pointer;">📋 Open Card ↓</button>';
                 const circle = L.circleMarker([lat, lng], {
                     renderer: canvasRenderer,
                     radius: 11,
@@ -337,14 +369,11 @@
                     fillOpacity: 0.92
                 }).bindPopup(popupHtml);
                 circle.on('click', function () {
-                    focusMarker(id);
-                    if (typeof onMarkerClickCb === 'function') {
-                        onMarkerClickCb(id);
-                    }
-                    scrollToCard(id);
+                    focusMarker(safeId);
+                    openCard(safeId);
                 });
                 markerGroup.addLayer(circle);
-                markersById.set(id, { lat, lng, meterNo: String(meterNo || ''), popupHtml });
+                markersById.set(safeId, { lat, lng, meterNo: String(meterNo || ''), popupHtml });
             }
 
             function fitBounds() {
@@ -402,6 +431,7 @@
                 clearActiveMarker,
                 focusMarker,
                 setOnMarkerClick,
+                openCard,
                 centerOnUser,
                 startUserLocation,
                 invalidateSize
