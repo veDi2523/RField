@@ -21,6 +21,7 @@
             let activeHighlight = null;
             let activeMarkerId = null;
             let onMarkerClickCb = null;
+            let lastDotTapAt = 0;
             let labelLayer = null;
             let labelRefreshTimer = null;
             let userMarker = null;
@@ -47,8 +48,37 @@
                 markerGroup = L.featureGroup().addTo(map);
                 labelLayer = L.layerGroup().addTo(map);
                 map.on('zoomend moveend', scheduleMeterLabels);
+                // Bulletproof nearest-dot tap handler (works reliably on Canvas + Android WebView)
+                map.on('click', function (e) {
+                    if (!map || !e || !e.containerPoint || markersById.size === 0) return;
+                    const tapPt = e.containerPoint;
+                    let closestId = null;
+                    let closestDist = 30; // generous 30px finger-friendly tap radius
+                    for (const [id, info] of markersById.entries()) {
+                        const pt = map.latLngToContainerPoint([info.lat, info.lng]);
+                        const dx = pt.x - tapPt.x;
+                        const dy = pt.y - tapPt.y;
+                        const d = Math.sqrt(dx * dx + dy * dy);
+                        if (d < closestDist) {
+                            closestDist = d;
+                            closestId = id;
+                        }
+                    }
+                    if (closestId !== null) {
+                        selectDot(closestId);
+                    }
+                });
                 addLocateControl();
                 startUserLocation();
+            }
+
+            function selectDot(id) {
+                const now = Date.now();
+                if (now - lastDotTapAt < 180) return;
+                lastDotTapAt = now;
+                const safeId = Number(id);
+                openCard(safeId);
+                setTimeout(() => focusMarker(safeId), 0);
             }
 
             function scheduleMeterLabels() {
@@ -95,7 +125,16 @@
                         iconSize: [0, 0],
                         iconAnchor: [0, 0]
                     });
-                    L.marker([info.lat, info.lng], { icon: icon, interactive: false, zIndexOffset: isPriority ? 1500 : 200 }).addTo(labelLayer);
+                    const lblMarker = L.marker([info.lat, info.lng], {
+                        icon: icon,
+                        interactive: true,
+                        zIndexOffset: isPriority ? 1500 : 200
+                    });
+                    lblMarker.on('click', function (e) {
+                        if (e) L.DomEvent.stopPropagation(e);
+                        selectDot(id);
+                    });
+                    lblMarker.addTo(labelLayer);
                     return true;
                 };
 
@@ -393,11 +432,8 @@
                     fillOpacity: 0.92
                 }).bindPopup(popupHtml);
                 circle.on('click', function (e) {
-                    if (e && e.originalEvent) {
-                        L.DomEvent.stopPropagation(e);
-                    }
-                    openCard(safeId);
-                    setTimeout(() => focusMarker(safeId), 0);
+                    if (e) L.DomEvent.stopPropagation(e);
+                    selectDot(safeId);
                 });
                 markerGroup.addLayer(circle);
                 markersById.set(safeId, { lat, lng, meterNo: String(meterNo || ''), popupHtml });
@@ -459,6 +495,7 @@
                 focusMarker,
                 setOnMarkerClick,
                 openCard,
+                selectDot,
                 centerOnUser,
                 startUserLocation,
                 invalidateSize
