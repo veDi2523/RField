@@ -317,17 +317,28 @@
             }
 
             function openCard(id) {
+                const safeId = Number(id);
+                const el = document.getElementById('meter-card-' + safeId);
                 if (typeof onMarkerClickCb === 'function') {
-                    onMarkerClickCb(id);
+                    try {
+                        onMarkerClickCb(safeId);
+                    } catch (e) {}
                 }
-                scrollToCard(id);
+                // Fallback: if Yew hasn't expanded the card yet, trigger the card header directly
+                if (el && !el.classList.contains('active')) {
+                    const hdr = el.querySelector('.card-header');
+                    if (hdr) {
+                        hdr.click();
+                    }
+                }
+                scrollToCard(safeId);
             }
 
             function scrollToCard(id) {
                 const tryScroll = (attempt) => {
                     const el = document.getElementById('meter-card-' + id);
                     if (!el) {
-                        if (attempt < 8) {
+                        if (attempt < 10) {
                             setTimeout(() => tryScroll(attempt + 1), 80);
                         }
                         return;
@@ -345,9 +356,22 @@
                         offset = (kpi ? kpi.getBoundingClientRect().height : 130) + 24;
                     }
                     const rect = el.getBoundingClientRect();
-                    const currentY = window.pageYOffset || document.documentElement.scrollTop || 0;
+                    const currentY = window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop || 0;
                     const targetY = Math.max(0, currentY + rect.top - offset);
-                    window.scrollTo({ top: targetY, behavior: 'smooth' });
+                    try {
+                        window.scrollTo({ top: targetY, behavior: 'smooth' });
+                    } catch (e) {
+                        window.scrollTo(0, targetY);
+                    }
+                    // Fallback for older WebViews where smooth window.scrollTo is ignored
+                    setTimeout(() => {
+                        const afterRect = el.getBoundingClientRect();
+                        if (Math.abs(afterRect.top - offset) > 120) {
+                            window.scrollTo(0, targetY);
+                            document.documentElement.scrollTop = targetY;
+                            document.body.scrollTop = targetY;
+                        }
+                    }, 350);
                 };
                 setTimeout(() => tryScroll(0), 120);
             }
@@ -368,9 +392,12 @@
                     fillColor: '#6366f1',
                     fillOpacity: 0.92
                 }).bindPopup(popupHtml);
-                circle.on('click', function () {
-                    focusMarker(safeId);
+                circle.on('click', function (e) {
+                    if (e && e.originalEvent) {
+                        L.DomEvent.stopPropagation(e);
+                    }
                     openCard(safeId);
+                    setTimeout(() => focusMarker(safeId), 0);
                 });
                 markerGroup.addLayer(circle);
                 markersById.set(safeId, { lat, lng, meterNo: String(meterNo || ''), popupHtml });
