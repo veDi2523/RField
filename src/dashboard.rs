@@ -51,22 +51,40 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
     let admin_unlocked = use_state(is_admin_unlocked);
     let admin_pending_count = use_state(|| 0usize);
     let google_form_url = use_state(get_cached_form_url);
+    let map_fullscreen = use_state(|| false);
 
-    // Initialize Leaflet map once on mount, wire dot-click -> card expand, and destroy on unmount
+    // Initialize Leaflet map once on mount, wire dot-click & fullscreen toggle, and destroy on unmount
     {
         let active_card_id = active_card_id.clone();
+        let map_fullscreen = map_fullscreen.clone();
         use_effect_with((), move |_| {
             map::init_map("overviewMap");
             let active_card_id = active_card_id.clone();
             let cb = Closure::<dyn Fn(f64)>::new(move |id: f64| {
                 active_card_id.set(Some(id as i64));
             });
+            let fs_state = map_fullscreen.clone();
+            let fs_cb = Closure::<dyn Fn()>::new(move || {
+                fs_state.set(!*fs_state);
+            });
             map::set_on_marker_click(cb.as_ref());
+            map::set_on_toggle_fullscreen(fs_cb.as_ref());
             move || {
                 map::set_on_marker_click(&JsValue::NULL);
+                map::set_on_toggle_fullscreen(&JsValue::NULL);
                 map::destroy_map();
                 drop(cb);
+                drop(fs_cb);
             }
+        });
+    }
+
+    // Notify Leaflet when fullscreen toggles so tiles redraw cleanly
+    {
+        let fs_val = *map_fullscreen;
+        use_effect_with(fs_val, |&is_fs| {
+            map::set_fullscreen_state(is_fs);
+            || ()
         });
     }
 
@@ -653,11 +671,11 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
                                                 {
                                                     if let Some((lat, lng)) = coords {
                                                         let dir_url = format!(
-                                                            "https://www.google.com/maps/dir/?api=1&destination={lat},{lng}"
+                                                            "https://www.google.com/maps/dir/?api=1&destination={lat},{lng}&travelmode=driving&dir_action=navigate"
                                                         );
                                                         html! {
                                                             <a href={dir_url} target="_blank" rel="noopener noreferrer" class="map-btn">
-                                                                { "🧭 Directions" }
+                                                                { "🧭 Navigate" }
                                                             </a>
                                                         }
                                                     } else {
@@ -704,8 +722,132 @@ pub fn dashboard_page(props: &DashboardProps) -> Html {
                     }
                 </div>
 
-                <div class="map-column">
+                <div class={if *map_fullscreen { "map-column map-fullscreen" } else { "map-column" }}>
                     <div id="overviewMap"></div>
+                    {
+                        if *map_fullscreen {
+                            let selected_opt = (*active_card_id)
+                                .and_then(|aid| filtered.iter().find(|c| c.id == aid))
+                                .or_else(|| filtered.first());
+                            let form_url_fs = (*google_form_url).clone();
+                            let map_fs_exit = map_fullscreen.clone();
+                            html! {
+                                <div class="fs-side-panel">
+                                    <div class="fs-panel-header">
+                                        <span class="fs-panel-title">
+                                            { format!("⚡ Meters ({})", filtered.len()) }
+                                        </span>
+                                        <div class="fs-panel-header-actions">
+                                            <a
+                                                href={form_url_fs.clone()}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                class="fs-form-chip"
+                                            >
+                                                { "📝 Form" }
+                                            </a>
+                                            <button
+                                                type="button"
+                                                class="fs-close-btn"
+                                                onclick={Callback::from(move |_| map_fs_exit.set(false))}
+                                            >
+                                                { "✕ Exit" }
+                                            </button>
+                                        </div>
+                                    </div>
+                                    {
+                                        if let Some(c) = selected_opt {
+                                            let nav_opt = c.coords().map(|(lat, lng)| {
+                                                format!("https://www.google.com/maps/dir/?api=1&destination={lat},{lng}&travelmode=driving&dir_action=navigate")
+                                            });
+                                            let phone_opt = c.phone();
+                                            html! {
+                                                <div class="fs-selected-card">
+                                                    <div class="fs-selected-top">
+                                                        <strong>{ format!("⚡ {}", c.meter_no_str()) }</strong>
+                                                        <span class="badge">{ c.sub_division_normalized() }</span>
+                                                    </div>
+                                                    <div class="fs-selected-name">{ c.consumer_name_str().to_string() }</div>
+                                                    <div class="fs-selected-sub">
+                                                        { format!("C.No: {} • {}", c.consumer_no_str(), c.consumer_address_str()) }
+                                                    </div>
+                                                    <div class="fs-selected-actions">
+                                                        {
+                                                            if let Some(nav_url) = nav_opt {
+                                                                html! {
+                                                                    <a href={nav_url} target="_blank" rel="noopener noreferrer" class="map-btn">
+                                                                        { "🧭 Navigate" }
+                                                                    </a>
+                                                                }
+                                                            } else {
+                                                                html! {
+                                                                    <button type="button" class="map-btn disabled" disabled=true>
+                                                                        { "🧭 No GPS" }
+                                                                    </button>
+                                                                }
+                                                            }
+                                                        }
+                                                        {
+                                                            if let Some(tel) = phone_opt {
+                                                                html! {
+                                                                    <a href={format!("tel:{tel}")} class="call-btn">
+                                                                        { "📞 Call" }
+                                                                    </a>
+                                                                }
+                                                            } else {
+                                                                html! {
+                                                                    <button type="button" class="call-btn disabled" disabled=true>
+                                                                        { "📞 No Phone" }
+                                                                    </button>
+                                                                }
+                                                            }
+                                                        }
+                                                        <a href={form_url_fs.clone()} target="_blank" rel="noopener noreferrer" class="btn-form fs-inline-form">
+                                                            { "📝 Form" }
+                                                        </a>
+                                                    </div>
+                                                </div>
+                                            }
+                                        } else {
+                                            html! {}
+                                        }
+                                    }
+                                    <div class="fs-cards-list">
+                                        { for filtered.iter().enumerate().map(|(i, c)| {
+                                            let cid = c.id;
+                                            let is_sel = *active_card_id == Some(cid);
+                                            let has_c = c.coords().is_some();
+                                            let active_card_id = active_card_id.clone();
+                                            let on_pick = Callback::from(move |_| {
+                                                active_card_id.set(Some(cid));
+                                                if has_c {
+                                                    map::focus_marker(cid as f64);
+                                                } else {
+                                                    map::clear_active_marker();
+                                                }
+                                            });
+                                            html! {
+                                                <button
+                                                    key={cid}
+                                                    type="button"
+                                                    class={if is_sel { "fs-card-item active" } else { "fs-card-item" }}
+                                                    onclick={on_pick}
+                                                >
+                                                    <span class="fs-item-idx">{ format!("#{}", i + 1) }</span>
+                                                    <span class="fs-item-main">
+                                                        <strong>{ c.meter_no_str().to_string() }</strong>
+                                                        <small>{ c.consumer_name_str().to_string() }</small>
+                                                    </span>
+                                                </button>
+                                            }
+                                        }) }
+                                    </div>
+                                </div>
+                            }
+                        } else {
+                            html! {}
+                        }
+                    }
                 </div>
             </div>
         </div>

@@ -26,6 +26,12 @@ extern "C" {
     #[wasm_bindgen(js_namespace = ["window", "LeafletBridge"], js_name = setOnMarkerClick)]
     pub fn set_on_marker_click(cb: &JsValue);
 
+    #[wasm_bindgen(js_namespace = ["window", "LeafletBridge"], js_name = setOnToggleFullscreen)]
+    pub fn set_on_toggle_fullscreen(cb: &JsValue);
+
+    #[wasm_bindgen(js_namespace = ["window", "LeafletBridge"], js_name = setFullscreenState)]
+    pub fn set_fullscreen_state(is_fullscreen: bool);
+
     #[wasm_bindgen(js_namespace = ["window", "LeafletBridge"], js_name = centerOnUser)]
     pub fn center_on_user() -> bool;
 

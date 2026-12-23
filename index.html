@@ -20,7 +20,11 @@
             let markersById = new Map();
             let activeHighlight = null;
             let activeMarkerId = null;
+            let routeLine = null;
             let onMarkerClickCb = null;
+            let onToggleFullscreenCb = null;
+            let isFullscreen = false;
+            let fsBtnEl = null;
             let lastDotTapAt = 0;
             let labelLayer = null;
             let labelRefreshTimer = null;
@@ -69,7 +73,78 @@
                     }
                 });
                 addLocateControl();
+                addFullscreenControl();
                 startUserLocation();
+            }
+
+            function addFullscreenControl() {
+                if (!map) return;
+                const FsControl = L.Control.extend({
+                    options: { position: 'topright' },
+                    onAdd: function () {
+                        const btn = L.DomUtil.create('button', 'leaflet-fs-btn');
+                        btn.type = 'button';
+                        btn.title = 'Toggle fullscreen map';
+                        btn.setAttribute('aria-label', 'Toggle fullscreen map');
+                        btn.innerHTML = isFullscreen ? '✕' : '⛶';
+                        fsBtnEl = btn;
+                        L.DomEvent.disableClickPropagation(btn);
+                        L.DomEvent.on(btn, 'click', function (e) {
+                            L.DomEvent.preventDefault(e);
+                            if (typeof onToggleFullscreenCb === 'function') {
+                                onToggleFullscreenCb();
+                            }
+                        });
+                        return btn;
+                    }
+                });
+                new FsControl().addTo(map);
+            }
+
+            function setOnToggleFullscreen(cb) {
+                onToggleFullscreenCb = cb || null;
+            }
+
+            function setFullscreenState(val) {
+                isFullscreen = !!val;
+                if (fsBtnEl) {
+                    fsBtnEl.innerHTML = isFullscreen ? '✕' : '⛶';
+                    fsBtnEl.title = isFullscreen ? 'Exit fullscreen map' : 'Fullscreen map';
+                }
+                if (map) {
+                    setTimeout(() => { if (map) map.invalidateSize(); }, 100);
+                    setTimeout(() => { if (map) map.invalidateSize(); }, 350);
+                }
+            }
+
+            function distanceKm(lat1, lng1, lat2, lng2) {
+                const R = 6371;
+                const dLat = (lat2 - lat1) * Math.PI / 180;
+                const dLng = (lng2 - lng1) * Math.PI / 180;
+                const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+                return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            }
+
+            function clearRouteLine() {
+                if (routeLine && map) {
+                    map.removeLayer(routeLine);
+                    routeLine = null;
+                }
+            }
+
+            function drawRouteTo(lat, lng) {
+                clearRouteLine();
+                if (!map || !userLatLng) return null;
+                routeLine = L.polyline([userLatLng, [lat, lng]], {
+                    color: '#6366f1',
+                    weight: 4,
+                    opacity: 0.85,
+                    dashArray: '8, 8',
+                    interactive: false
+                }).addTo(map);
+                return distanceKm(userLatLng[0], userLatLng[1], lat, lng);
             }
 
             function selectDot(id) {
@@ -449,6 +524,7 @@
             }
 
             function clearActiveMarker() {
+                clearRouteLine();
                 if (activeHighlight && map) {
                     map.removeLayer(activeHighlight);
                     activeHighlight = null;
@@ -466,7 +542,15 @@
                 if (!info) return;
                 activeMarkerId = id;
                 const latLng = [info.lat, info.lng];
-                activeHighlight = L.marker(latLng).addTo(map).bindPopup(info.popupHtml);
+                const dist = drawRouteTo(info.lat, info.lng);
+                const navUrl = 'https://www.google.com/maps/dir/?api=1&destination=' + info.lat + ',' + info.lng + '&travelmode=driving&dir_action=navigate';
+                let popupHtml = info.popupHtml;
+                if (dist !== null) {
+                    popupHtml += '<br><span style="font-size:11px;color:#10b981;font-weight:700;">📏 ~' + dist.toFixed(2) + ' km away</span>';
+                }
+                popupHtml += '<br><a href="' + navUrl + '" target="_blank" rel="noopener noreferrer" ' +
+                    'style="display:inline-block;margin-top:5px;padding:4px 10px;border-radius:8px;background:#10b981;color:#fff;font-weight:700;font-size:12px;text-decoration:none;">🧭 Navigate</a>';
+                activeHighlight = L.marker(latLng).addTo(map).bindPopup(popupHtml);
                 map.setView(latLng, Math.max(map.getZoom(), 14), { animate: false });
                 activeHighlight.openPopup();
                 scheduleMeterLabels();
@@ -494,6 +578,8 @@
                 clearActiveMarker,
                 focusMarker,
                 setOnMarkerClick,
+                setOnToggleFullscreen,
+                setFullscreenState,
                 openCard,
                 selectDot,
                 centerOnUser,
